@@ -6,7 +6,9 @@
 
 use serde::Serialize;
 
-use crate::db::models::{CalendarDay, Category, Entry, SaveEntryInput, SearchHit, TimelineEntry};
+use crate::db::models::{
+    CalendarDay, Category, CategoryCount, Entry, SaveEntryInput, SearchHit, TimelineEntry,
+};
 use crate::db::{validate_snapshot, Db};
 use crate::error::AppError;
 use std::path::PathBuf;
@@ -70,6 +72,17 @@ pub fn get_or_create_entry(
 ) -> Result<Entry, AppError> {
     db.lock()
         .map(|c| crate::db::repository::entry_get_or_create(&c, &date, &category))?
+}
+
+/// 只读取某天某分类现有正式日记（不创建）。
+#[tauri::command]
+pub fn get_entry_by_date(
+    db: State<Db>,
+    date: String,
+    category: String,
+) -> Result<Option<Entry>, AppError> {
+    db.lock()
+        .map(|c| crate::db::repository::get_entry_by_date_category(&c, &date, &category))?
 }
 
 #[tauri::command]
@@ -178,6 +191,17 @@ pub fn append_conflict_copy(
 ) -> Result<Entry, AppError> {
     db.lock()
         .map(|c| crate::db::repository::append_conflict_copy(&c, &date, &category))?
+}
+
+#[tauri::command]
+pub fn today_category_counts(db: State<Db>, date: String) -> Result<Vec<CategoryCount>, AppError> {
+    db.lock().map(|c| {
+        crate::db::repository::today_category_counts(&c, &date).map(|v| {
+            v.into_iter()
+                .map(|(key, count)| CategoryCount { key, count })
+                .collect::<Vec<_>>()
+        })
+    })?
 }
 
 fn snapshot_dir(app: &AppHandle) -> Result<PathBuf, AppError> {

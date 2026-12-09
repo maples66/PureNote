@@ -8,13 +8,29 @@ import { marks as basicMarks, nodes as basicNodes } from "prosemirror-schema-bas
  * 追加 underline/strike/highlight/textColor 标记与 image/audio/video 媒体块节点。
  */
 const listSpecs: Record<string, NodeSpec> = {
-  bullet_list: { content: "list_item+", group: "block" },
+  bullet_list: {
+    content: "list_item+",
+    group: "block",
+    parseDOM: [{ tag: "ul" }],
+    toDOM: () => ["ul", 0],
+  },
   ordered_list: {
     content: "list_item+",
     group: "block",
     attrs: { order: { default: 1 }, start: { default: 1 } },
+    parseDOM: [
+      {
+        tag: "ol",
+        getAttrs: (dom) => ({ start: +((dom as HTMLElement).getAttribute("start") || "1") }),
+      },
+    ],
+    toDOM: (node) => ["ol", { start: node.attrs.start as number }, 0],
   },
-  list_item: { content: "paragraph block+" },
+  list_item: {
+    content: "paragraph block*",
+    parseDOM: [{ tag: "li" }],
+    toDOM: () => ["li", 0],
+  },
 };
 
 const mediaSpecs: Record<string, NodeSpec> = {

@@ -3,6 +3,7 @@ import { AppShell, ToastProvider } from "./components";
 import type { ViewId } from "./components";
 import { CalendarPage, EditorPage, SearchPage, SettingsPage, TimelinePage } from "./features";
 import type { PageProps, ThemeMode } from "./features";
+import { applySettings, setSettings, useSettings } from "./settings/store";
 
 const MEDIA = "(prefers-color-scheme: dark)";
 
@@ -11,16 +12,18 @@ function prefersDark(): boolean {
 }
 
 export default function App() {
+  const settings = useSettings();
+  const themeMode = settings.themeMode;
   const [view, setView] = useState<ViewId>("write");
-  const [themeMode, setThemeMode] = useState<ThemeMode>("system");
   const [effective, setEffective] = useState<"light" | "dark">("light");
 
-  // 解析 themeMode → 有效主题并落到 <html data-theme>。
+  // 应用外观设置（字号/行距/字体/纸感）与主题。
   useEffect(() => {
+    applySettings(settings);
     const eff = themeMode === "system" ? (prefersDark() ? "dark" : "light") : themeMode;
     setEffective(eff);
     document.documentElement.dataset.theme = eff;
-  }, [themeMode]);
+  }, [settings, themeMode]);
 
   // 跟随系统时监听系统切换。
   useEffect(() => {
@@ -36,10 +39,12 @@ export default function App() {
   }, [themeMode]);
 
   const toggleTheme = useCallback(() => {
-    setThemeMode(effective === "dark" ? "light" : "dark");
+    setSettings({ themeMode: effective === "dark" ? "light" : "dark" });
   }, [effective]);
 
-  const pageProps: PageProps = { onNavigate: setView, themeMode, onThemeMode: setThemeMode };
+  const onThemeMode = useCallback((m: ThemeMode) => setSettings({ themeMode: m }), []);
+
+  const pageProps: PageProps = { onNavigate: setView, themeMode, onThemeMode };
 
   const renderPage = () => {
     switch (view) {

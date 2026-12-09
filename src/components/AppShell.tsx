@@ -116,7 +116,9 @@ export default function AppShell({
           </div>
         </header>
 
-        <div className="sj-content">{children}</div>
+        <div className="sj-content" data-view={activeView}>
+          {children}
+        </div>
       </main>
 
       <nav className="sj-bottom-nav" aria-label="底部导航">

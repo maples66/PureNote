@@ -12,6 +12,9 @@ html,
 body,
 #root {
   height: 100%;
+  /* 应用外壳固定占满视口，滚动只发生在内容区内部（修复整体页面被滚轮推动） */
+  overflow: hidden;
+  overscroll-behavior: none;
 }
 
 body {
@@ -65,6 +68,15 @@ a {
 ::selection {
   background: var(--sj-accent-soft);
   color: var(--sj-ink);
+}
+
+/* 纸张质感：极轻纸纹，默认按设置开关（data-paper）。 */
+html[data-paper="on"] body {
+  background-image: repeating-linear-gradient(
+    0deg,
+    rgba(120, 100, 70, 0.02) 0 1px,
+    transparent 1px 3px
+  );
 }
 
 /* 尊重系统「减少动态效果」 */

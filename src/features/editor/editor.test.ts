@@ -1,5 +1,5 @@
 ﻿import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AllSelection } from "prosemirror-state";
+import { AllSelection, TextSelection } from "prosemirror-state";
 import { EditorController, type PersistInput } from "./controller";
 import { sjSchema, N, M } from "./schema";
 import { countWords, docFromJson, emptyDoc, plainTextOf, snapshotOf } from "./serialize";
@@ -119,6 +119,35 @@ describe("编辑器命令（经 EditorView）", () => {
     t.ctrl.view.dispatch(t.ctrl.view.state.tr.insertText("标题行"));
     t.ctrl.setHeading(2);
     expect(t.ctrl.view.state.doc.toJSON().content[0]?.type).toBe("heading");
+  });
+
+  it("toggleList 生成无序列表（list_item 内容约束修复回归）", () => {
+    t = mount();
+    t.ctrl.view.dispatch(t.ctrl.view.state.tr.insertText("项目一"));
+    t.ctrl.toggleList(false);
+    expect(JSON.stringify(t.ctrl.view.state.doc.toJSON())).toContain("bullet_list");
+  });
+
+  it("setHeading 只影响光标所在块", () => {
+    t = mount(
+      docFromJson(
+        JSON.stringify({
+          type: "doc",
+          content: [
+            { type: "paragraph", content: [{ type: "text", text: "第一段" }] },
+            { type: "paragraph", content: [{ type: "text", text: "第二段" }] },
+          ],
+        }),
+      ),
+    );
+    // 光标置于第一段开头（位置 1）
+    t.ctrl.view.dispatch(
+      t.ctrl.view.state.tr.setSelection(TextSelection.create(t.ctrl.view.state.doc, 1)),
+    );
+    t.ctrl.setHeading(2);
+    const content = t.ctrl.view.state.doc.toJSON().content ?? [];
+    expect(content[0]?.type).toBe("heading");
+    expect(content[1]?.type).toBe("paragraph");
   });
 });
 

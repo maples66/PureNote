@@ -201,6 +201,21 @@ pub fn entry_get_or_create(
     get_entry(conn, &id)
 }
 
+/// 只读取某天某分类的现有正式日记；不存在则返回 None（**不创建**，供懒建模式使用）。
+pub fn get_entry_by_date_category(
+    conn: &Connection,
+    date: &str,
+    category_key: &str,
+) -> Result<Option<Entry>, AppError> {
+    conn.query_row(
+        &format!("SELECT {ENTRY_COLS} FROM entries WHERE entry_date=?1 AND category_key=?2 AND is_conflict=0 AND deleted_at IS NULL"),
+        params![date, category_key],
+        map_entry,
+    )
+    .optional()
+    .map_err(db_err)
+}
+
 pub fn get_entry(conn: &Connection, id: &str) -> Result<Entry, AppError> {
     conn.query_row(
         &format!("SELECT {ENTRY_COLS} FROM entries WHERE id=?1"),
@@ -595,6 +610,26 @@ pub fn append_conflict_copy(
     get_entry(conn, &id)
 }
 
+/// 某天各分类的正式日记数量（供“当日已有”标注与冲突提示）。
+pub fn today_category_counts(
+    conn: &Connection,
+    date: &str,
+) -> Result<Vec<(String, i64)>, AppError> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT category_key, COUNT(*) FROM entries
+             WHERE entry_date = ?1 AND is_conflict = 0 AND deleted_at IS NULL
+             GROUP BY category_key",
+        )
+        .map_err(db_err)?;
+    let rows = stmt
+        .query_map(params![date], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
+        })
+        .map_err(db_err)?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(db_err)
+}
+
 // ---------- 错误映射 ----------
 
 fn db_err(e: rusqlite::Error) -> AppError {
@@ -862,6 +897,39 @@ mod tests {
         assert!(hits3.iter().any(|h| h.entry_id == e.id));
         // 空查询返回空
         assert!(search(&c, "   ").unwrap().is_empty());
+    }
+
+    #[test]
+    fn today_category_counts_per_category() {
+        let c = fresh();
+        entry_get_or_create(&c, "2026-12-09", "life").unwrap();
+        entry_get_or_create(&c, "2026-12-09", "work").unwrap();
+        append_conflict_copy(&c, "2026-12-09", "life").unwrap(); // 冲突副本不计入
+        entry_get_or_create(&c, "2026-12-10", "life").unwrap(); // 非今日不计入
+        let counts = today_category_counts(&c, "2026-12-09").unwrap();
+        let find = |k: &str| counts.iter().find(|(key, _)| key == k).map(|(_, n)| *n);
+        assert_eq!(find("life"), Some(1));
+        assert_eq!(find("work"), Some(1));
+        assert_eq!(find("study"), None);
+    }
+
+    #[test]
+    fn get_entry_by_date_category_does_not_create() {
+        let c = fresh();
+        // 不存在时返回 None，且不产生任何行
+        assert!(get_entry_by_date_category(&c, "2026-12-09", "work")
+            .unwrap()
+            .is_none());
+        let n: i64 = c
+            .query_row("SELECT COUNT(*) FROM entries", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(n, 0);
+        // 创建后可读到
+        let e = entry_get_or_create(&c, "2026-12-09", "work").unwrap();
+        let got = get_entry_by_date_category(&c, "2026-12-09", "work")
+            .unwrap()
+            .expect("should exist");
+        assert_eq!(got.id, e.id);
     }
 
     #[test]

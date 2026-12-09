@@ -6,6 +6,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { COMMANDS, isErrorCode } from "./types";
 import type {
   CalendarDayDTO,
+  CategoryCountDTO,
   CategoryDTO,
   DiagnosticsBundle,
   EntryDTO,
@@ -112,6 +113,10 @@ export function getOrCreateEntry(date: string, categoryKey: string): Promise<Ent
   return callCommand<EntryDTO>(COMMANDS.getOrCreateEntry, { date, category: categoryKey });
 }
 
+export function getEntryByDate(date: string, categoryKey: string): Promise<EntryDTO | null> {
+  return callCommand<EntryDTO | null>(COMMANDS.getEntryByDate, { date, category: categoryKey });
+}
+
 export function saveEntry(input: SaveEntryInput): Promise<EntryDTO> {
   return callCommand<EntryDTO>(COMMANDS.saveEntry, { input });
 }
@@ -151,4 +156,20 @@ export function timelinePage(beforeDate?: string | null, limit = 50): Promise<Ti
 
 export function appendConflictCopy(date: string, categoryKey: string): Promise<EntryDTO> {
   return callCommand<EntryDTO>(COMMANDS.appendConflictCopy, { date, category: categoryKey });
+}
+
+export function todayCategoryCounts(date: string): Promise<CategoryCountDTO[]> {
+  return callCommand<CategoryCountDTO[]>(COMMANDS.todayCategoryCounts, { date });
+}
+
+export function softDelete(id: string): Promise<void> {
+  return callCommand<void>(COMMANDS.softDelete, { id });
+}
+
+export function listTrash(): Promise<EntryDTO[]> {
+  return callCommand<EntryDTO[]>(COMMANDS.listTrash);
+}
+
+export function restoreEntry(id: string): Promise<EntryDTO> {
+  return callCommand<EntryDTO>(COMMANDS.restoreEntry, { id });
 }

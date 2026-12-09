@@ -86,3 +86,11 @@ pub struct TimelineEntry {
     /// 'video' | 'image' | 'audio' | null
     pub cover_kind: Option<String>,
 }
+
+/// 某天各分类的正式日记数量。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CategoryCount {
+    pub key: String,
+    pub count: i64,
+}

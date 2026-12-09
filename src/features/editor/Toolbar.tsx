@@ -27,10 +27,25 @@ export function Toolbar(props: ToolbarProps) {
         ? "p"
         : snap.blockType;
 
-  if (snap.reading) return null;
+  if (snap.reading) {
+    return (
+      <div className="sj-reading-bar" role="toolbar" aria-label="阅读工具条">
+        <span className="sj-note">阅读模式</span>
+        <button type="button" className="sj-tool-btn" onClick={props.toggleReading}>
+          <Icon name="pen-line" size={18} />
+          <span className="sj-tool-lbl">退出阅读</span>
+        </button>
+      </div>
+    );
+  }
 
   return (
-    <div className="sj-ed-toolbar" role="toolbar" aria-label="编辑工具栏">
+    <div
+      className="sj-ed-toolbar"
+      role="toolbar"
+      aria-label="编辑工具栏"
+      onMouseDown={(e) => e.preventDefault()}
+    >
       <IconButton icon="chevron-left" label="撤销" onClick={props.undo} />
       <IconButton icon="chevron-right" label="重做" onClick={props.redo} />
       <Divider vertical />

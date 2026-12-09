@@ -1,12 +1,16 @@
-﻿import { useState, type ReactNode } from "react";
+﻿import { useCallback, useState, type ReactNode } from "react";
 import { Button, Dialog, SelectInput, Toggle, useToast } from "../../components";
 import {
   collectDiagnostics,
   diagnosticsFileName,
   downloadJson,
   isTauri,
+  listTrash,
   normalizeError,
+  restoreEntry,
 } from "../../ipc/client";
+import { setSettings, useSettings, type UserSettings } from "../../settings/store";
+import type { EntryDTO } from "../../ipc/types";
 import type { PageProps, ThemeMode } from "../types";
 import CategoriesPanel from "./CategoriesPanel";
 import "../pages.css";
@@ -24,14 +28,13 @@ const GROUPS = [
 /** 设置中心骨架：类别导航 + 内容面板，三列对齐（design-spec §5.5）。 */
 export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
   const toast = useToast();
+  const s = useSettings();
   const [group, setGroup] = useState<(typeof GROUPS)[number]>("外观");
-  const [paper, setPaper] = useState(true);
-  const [bodyFont, setBodyFont] = useState("system");
-  const [fontSize, setFontSize] = useState("standard");
-  const [epigraph, setEpigraph] = useState(true);
-  const [lineHeight, setLineHeight] = useState("loose");
   const [clearOpen, setClearOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [trash, setTrash] = useState<EntryDTO[] | null>(null);
+
+  const set = useCallback((patch: Partial<UserSettings>) => setSettings(patch), []);
 
   const pending = (what: string) => toast(`${what}将在后续里程碑接入`, "default");
 
@@ -43,12 +46,29 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
     setExporting(true);
     try {
       const bundle = await collectDiagnostics();
-      downloadJson(diagnosticsFileName(bundle), bundle);
-      toast("诊断包已导出（不含日记正文/密钥）", "success");
+      const name = diagnosticsFileName(bundle);
+      downloadJson(name, bundle);
+      toast(`诊断包已导出：${name}（默认下载目录，不含正文/密钥）`, "success");
     } catch (e) {
       toast(`导出失败：${normalizeError(e).message}`, "error");
     } finally {
       setExporting(false);
+    }
+  };
+
+  const loadTrash = () => {
+    listTrash()
+      .then(setTrash)
+      .catch(() => setTrash([]));
+  };
+
+  const doRestore = async (id: string) => {
+    try {
+      await restoreEntry(id);
+      loadTrash();
+      toast("已恢复到时间轴");
+    } catch {
+      toast("恢复失败", "error");
     }
   };
 
@@ -87,24 +107,32 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
                   <option value="dark">深色</option>
                 </SelectInput>
               </Row>
-              <Row label="纸张质感" hint="非常轻微的纸感，不影响正文阅读。">
-                <Toggle checked={paper} onChange={setPaper} label="纸张质感" />
+              <Row label="纸张质感" hint="为整体背景叠加极轻微纸纹（不影响阅读）。">
+                <Toggle
+                  checked={s.paperTexture}
+                  onChange={(v) => set({ paperTexture: v })}
+                  label="纸张质感"
+                />
               </Row>
               <Row label="正文文字" hint="只影响日记正文。">
                 <SelectInput
                   aria-label="正文字体"
-                  value={bodyFont}
-                  onChange={(e) => setBodyFont(e.currentTarget.value)}
+                  value={s.bodyFont}
+                  onChange={(e) =>
+                    set({ bodyFont: e.currentTarget.value as UserSettings["bodyFont"] })
+                  }
                 >
                   <option value="system">系统默认</option>
                   <option value="wenkai">霞鹜文楷</option>
                 </SelectInput>
               </Row>
-              <Row label="正文大小" hint="即时生效。">
+              <Row label="正文大小" hint="即时生效并保存。">
                 <SelectInput
                   aria-label="正文大小"
-                  value={fontSize}
-                  onChange={(e) => setFontSize(e.currentTarget.value)}
+                  value={s.fontSize}
+                  onChange={(e) =>
+                    set({ fontSize: e.currentTarget.value as UserSettings["fontSize"] })
+                  }
                 >
                   <option value="standard">标准 · 17px</option>
                   <option value="small">稍小 · 15px</option>
@@ -119,13 +147,19 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
             <div className="sj-set-group">
               <h3>写作空间</h3>
               <Row label="显示每日题记" hint="题记可随时关闭，正文空间优先。">
-                <Toggle checked={epigraph} onChange={setEpigraph} label="显示每日题记" />
+                <Toggle
+                  checked={s.epigraph}
+                  onChange={(v) => set({ epigraph: v })}
+                  label="显示每日题记"
+                />
               </Row>
               <Row label="行距" hint="改善长时间阅读体验。">
                 <SelectInput
                   aria-label="行距"
-                  value={lineHeight}
-                  onChange={(e) => setLineHeight(e.currentTarget.value)}
+                  value={s.lineHeight}
+                  onChange={(e) =>
+                    set({ lineHeight: e.currentTarget.value as UserSettings["lineHeight"] })
+                  }
                 >
                   <option value="tight">紧凑 · 1.7</option>
                   <option value="normal">标准 · 1.85</option>
@@ -155,14 +189,36 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
           {group === "数据管理" && (
             <div className="sj-set-group">
               <h3>数据管理</h3>
-              <Row label="导出 / 导入" hint=".sujian 完整数据包（M3）。">
-                <Button onClick={() => pending("数据导出")}>导出</Button>
-              </Row>
-              <Row label="导出诊断包" hint="仅运行环境元信息，绝不含日记正文或密钥。">
+              <Row label="导出诊断包" hint="仅运行环境元信息，保存到系统下载目录。">
                 <Button loading={exporting} onClick={exportDiagnostics}>
                   导出诊断
                 </Button>
               </Row>
+              <Row label="回收站" hint="删除的日记保留 30 天。">
+                <Button onClick={loadTrash}>查看</Button>
+              </Row>
+              {trash && (
+                <div className="sj-trash">
+                  {trash.length === 0 ? (
+                    <p className="sj-note">回收站为空。</p>
+                  ) : (
+                    trash.map((t) => (
+                      <div key={t.id} className="sj-trash-row">
+                        <span>
+                          {t.entryDate} · {t.categoryKey}
+                        </span>
+                        <button
+                          type="button"
+                          className="sj-cat-del"
+                          onClick={() => doRestore(t.id)}
+                        >
+                          恢复
+                        </button>
+                      </div>
+                    ))
+                  )}
+                </div>
+              )}
               <Row label="清空所有数据" hint="不可恢复；删除先进入 30 天回收站。">
                 <Button variant="destructive" onClick={() => setClearOpen(true)}>
                   清空
@@ -172,7 +228,7 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
           )}
           {group === "关于素笺" && (
             <SetNote title="关于素笺">
-              一日一笺，落笔成书。版本 0.1.0（工程底座 / M1 §5.2 骨架）。
+              一日一笺，落笔成书。版本 0.1.0（工程底座 / 设计系统 / 写作内核 / 组织与检索）。
             </SetNote>
           )}
         </div>
@@ -182,7 +238,7 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
         open={clearOpen}
         onClose={() => setClearOpen(false)}
         title="清空所有数据？"
-        description="该操作将删除本机全部日记与媒体，进入回收站 30 天后不可恢复。当前骨架阶段不会真正执行。"
+        description="该操作将删除本机全部日记与媒体，进入回收站 30 天后不可恢复。当前阶段不会真正执行。"
         footer={
           <>
             <Button onClick={() => setClearOpen(false)}>取消</Button>

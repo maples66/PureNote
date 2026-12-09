@@ -12,6 +12,8 @@
 }
 .sj-editor {
   display: flex;
+  flex: 1;
+  min-height: 0;
   flex-direction: column;
 }
 .sj-ed-title {
@@ -26,16 +28,51 @@
   color: var(--sj-ink);
 }
 .sj-ed-surface {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   position: relative;
-  min-height: 320px;
 }
 .sj-pm-host {
   outline: none;
 }
 .sj-pm {
-  font-size: 17px;
-  line-height: 1.85;
+  font-size: var(--sj-font-size-body, 17px);
+  line-height: var(--sj-line-height, 1.85);
   color: var(--sj-ink);
+  min-height: 200px;
+  font-family: var(--sj-font-body, var(--sj-font-ui));
+  border: 1px solid var(--sj-line);
+  border-radius: var(--sj-radius-container);
+  background: var(--sj-surface);
+  padding: 16px 18px;
+}
+.sj-pm:focus-within,
+.sj-pm:focus {
+  border-color: var(--sj-line-strong);
+}
+/* 空文档占位（不是可编辑文本，聚焦/有内容时隐藏） */
+.sj-pm .sj-pm-empty::after {
+  content: attr(data-placeholder);
+  color: var(--sj-ink-3);
+  pointer-events: none;
+  display: block;
+}
+.sj-ed-surface[data-ready="true"] .sj-pm .sj-pm-empty:focus::after {
+  display: none;
+}
+.sj-ed-error {
+  min-height: 220px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  text-align: center;
+  color: var(--sj-ink-2);
+  border: 1px solid var(--sj-line);
+  border-radius: var(--sj-radius-container);
 }
 .sj-pm:focus {
   outline: none;
@@ -133,13 +170,21 @@
 
 /* 工具栏 */
 .sj-ed-toolbar {
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   gap: 3px;
   flex-wrap: wrap;
-  border-top: var(--sj-border);
-  margin-top: 18px;
-  padding-top: 12px;
+  border-bottom: var(--sj-border);
+  margin-bottom: 12px;
+  padding: 6px 0 12px;
+}
+.sj-reading-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
 }
 .sj-tool-btn {
   height: var(--sj-control-h-desktop);
@@ -175,11 +220,13 @@
 }
 
 .sj-ed-foot {
+  flex: 0 0 auto;
   display: flex;
   justify-content: space-between;
   color: var(--sj-ink-3);
   font-size: 12px;
   margin-top: 12px;
+  padding: 8px 0;
 }
 .sj-save--error {
   color: var(--sj-danger);

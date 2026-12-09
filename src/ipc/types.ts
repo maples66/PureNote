@@ -119,6 +119,12 @@ export interface TimelineEntryDTO {
   coverKind: "video" | "image" | "audio" | null;
 }
 
+/** 某天各分类数量。 */
+export interface CategoryCountDTO {
+  key: string;
+  count: number;
+}
+
 /** 命令名常量，集中管理避免拼写漂移。 */
 export const COMMANDS = {
   ping: "ping",
@@ -129,6 +135,7 @@ export const COMMANDS = {
   deleteCategory: "delete_category",
   getTodayEntry: "get_today_entry",
   getOrCreateEntry: "get_or_create_entry",
+  getEntryByDate: "get_entry_by_date",
   saveEntry: "save_entry",
   saveDraft: "save_draft",
   loadDraft: "load_draft",
@@ -137,6 +144,10 @@ export const COMMANDS = {
   calendarMonth: "calendar_month",
   timelinePage: "timeline_page",
   appendConflictCopy: "append_conflict_copy",
+  todayCategoryCounts: "today_category_counts",
+  softDelete: "delete_entry",
+  listTrash: "list_trash",
+  restoreEntry: "restore_entry",
 } as const;
 
 /** 判断任意值是否为受支持的错误码。 */

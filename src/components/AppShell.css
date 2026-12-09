@@ -2,7 +2,9 @@
 .sj-app {
   display: grid;
   grid-template-columns: var(--sj-sidebar-w) 1fr;
-  min-height: 100vh;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
 }
 
 /* 侧栏 */
@@ -13,6 +15,8 @@
   display: flex;
   flex-direction: column;
   gap: var(--sj-space-2);
+  height: 100%;
+  overflow-y: auto;
 }
 
 .sj-brand {
@@ -104,8 +108,10 @@
 /* 主区 */
 .sj-main {
   min-width: 0;
+  height: 100%;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
 }
 .sj-topbar {
   height: 56px;
@@ -144,11 +150,19 @@
 }
 .sj-content {
   flex: 1;
-  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   max-width: 1120px;
   width: 100%;
   margin: 0 auto;
   padding: var(--sj-space-8) var(--sj-space-10) var(--sj-space-16);
+}
+/* 编辑器视图：外层不滚，改由正文区内部滚动（工具栏/状态栏固定） */
+.sj-content[data-view="write"] {
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
 }
 
 /* 底部导航（默认隐藏） */
@@ -181,17 +195,27 @@
 /* 手机：单栏 + 底部导航 */
 @media (max-width: 600px) {
   .sj-app {
-    display: block;
-    padding-bottom: 64px;
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    overflow: hidden;
   }
   .sj-sidebar {
     display: none;
+  }
+  .sj-main {
+    flex: 1;
+    min-height: 0;
+    height: auto;
   }
   .sj-topbar {
     padding: 0 var(--sj-space-5);
   }
   .sj-content {
-    padding: var(--sj-space-6) var(--sj-space-5) var(--sj-space-10);
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: var(--sj-space-6) var(--sj-space-5) 76px;
   }
   .sj-bottom-nav {
     position: fixed;

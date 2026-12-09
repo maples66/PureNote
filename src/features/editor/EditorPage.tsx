@@ -1,8 +1,10 @@
-import { useState } from "react";
-import { Icon, Popover, PopoverItem } from "../../components";
+import { useEffect, useRef, useState } from "react";
+import { Button, Dialog, Icon, Popover, PopoverItem, useToast } from "../../components";
+import { isTauri, todayCategoryCounts } from "../../ipc/client";
+import { setSettings, useSettings } from "../../settings/store";
 import { CATEGORIES } from "../types";
-import type { PageProps } from "../types";
-import Editor from "./Editor";
+import type { CategoryDef, PageProps } from "../types";
+import Editor, { type EditorApi } from "./Editor";
 import "../pages.css";
 import "./editor.css";
 
@@ -13,16 +15,76 @@ const pad = (n: number) => String(n).padStart(2, "0");
 
 /** 首页编辑器：头部（日期/分类/更多）+ 可关闭题记 + 真实 ProseMirror 编辑区。 */
 export default function EditorPage(_props: PageProps) {
-  const [category, setCategory] = useState(CATEGORIES[1] ?? CATEGORIES[0]!);
+  const toast = useToast();
+  const settings = useSettings();
+  const showEpigraph = settings.epigraph;
+  const [category, setCategory] = useState<CategoryDef>(CATEGORIES[1] ?? CATEGORIES[0]!);
   const [phraseIdx, setPhraseIdx] = useState(0);
-  const [showEpigraph, setShowEpigraph] = useState(true);
+  const [counts, setCounts] = useState<Record<string, number>>({});
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [removed, setRemoved] = useState(false); // 已删除本篇，等待重新起笔
+  const apiRef = useRef<EditorApi | null>(null);
+  const touched = useRef(false); // 用户是否手动选过分类
 
   const now = new Date();
   const isoDate = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
   const dateLabel = `${now.getFullYear()}年${now.getMonth() + 1}月${now.getDate()}日 · 星期${WEEK[now.getDay()] ?? ""}`;
 
+  const loadCounts = () => {
+    if (!isTauri()) return Promise.resolve<Record<string, number>>({});
+    return todayCategoryCounts(isoDate)
+      .then((list) => {
+        const m: Record<string, number> = {};
+        for (const c of list) m[c.key] = c.count;
+        return m;
+      })
+      .catch(() => ({}) as Record<string, number>);
+  };
+
+  // 初次进入：默认落在"今天已有日记"的分类（否则生活），避免空分类被误建。
+  useEffect(() => {
+    loadCounts().then((m) => {
+      setCounts(m);
+      if (!touched.current) {
+        const existing = CATEGORIES.find((c) => (m[c.key] ?? 0) > 0);
+        if (existing) setCategory(existing);
+      }
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isoDate]);
+
+  const refreshCounts = () => {
+    loadCounts().then(setCounts);
+  };
+
+  const pickCategory = (c: CategoryDef) => {
+    touched.current = true;
+    setCategory(c);
+    setRemoved(false);
+  };
+
+  const confirmDelete = async () => {
+    setDeleting(true);
+    try {
+      const deleted = await apiRef.current?.remove();
+      if (deleted) {
+        setRemoved(true);
+        refreshCounts();
+        toast("已移入回收站（30 天内可恢复）");
+      } else {
+        toast("本篇尚无内容，无需删除");
+      }
+    } catch {
+      toast("删除失败", "error");
+    } finally {
+      setDeleting(false);
+      setDeleteOpen(false);
+    }
+  };
+
   return (
-    <section className="sj-page">
+    <section className="sj-page sj-page--editor">
       <div className="sj-ed-head">
         <div className="sj-ed-datenav">
           <span>{dateLabel}</span>
@@ -33,15 +95,16 @@ export default function EditorPage(_props: PageProps) {
             trigger={<span className="sj-cat-dot" style={{ background: category.color }} />}
           >
             {CATEGORIES.map((c) => (
-              <PopoverItem key={c.key} icon={c.icon} onClick={() => setCategory(c)}>
+              <PopoverItem key={c.key} icon={c.icon} onClick={() => pickCategory(c)}>
                 <span className="sj-cat-dot" style={{ background: c.color }} />
                 {c.label}
+                {(counts[c.key] ?? 0) > 0 && <span className="sj-cat-has">已有</span>}
               </PopoverItem>
             ))}
           </Popover>
           <span className="sj-ed-cat-label">{category.label}</span>
           <Popover label="更多操作" trigger={<Icon name="more-horizontal" size={20} />}>
-            <PopoverItem icon="pen-line" onClick={() => setShowEpigraph((s) => !s)}>
+            <PopoverItem icon="pen-line" onClick={() => setSettings({ epigraph: !showEpigraph })}>
               {showEpigraph ? "关闭题记" : "显示题记"}
             </PopoverItem>
             <PopoverItem
@@ -50,21 +113,47 @@ export default function EditorPage(_props: PageProps) {
             >
               换一句题记
             </PopoverItem>
+            <PopoverItem icon="trash" tone="danger" onClick={() => setDeleteOpen(true)}>
+              删除本篇
+            </PopoverItem>
           </Popover>
         </div>
       </div>
 
-      {showEpigraph && (
-        <>
-          <p className="sj-ed-epigraph">{PHRASES[phraseIdx]}</p>
-          <p className="sj-ed-dateline">
-            {now.getMonth() + 1}月 · 星期{WEEK[now.getDay()] ?? ""}
-          </p>
-          <div className="sj-ed-hairline" />
-        </>
+      {showEpigraph && <p className="sj-ed-epigraph">{PHRASES[phraseIdx]}</p>}
+
+      {removed ? (
+        <div className="sj-ed-removed">
+          <p>本篇已移入回收站。</p>
+          <Button variant="primary" onClick={() => setRemoved(false)}>
+            重新起笔
+          </Button>
+        </div>
+      ) : (
+        <Editor
+          key={`${category.key}:${removed ? "new" : "cur"}`}
+          date={isoDate}
+          categoryKey={category.key}
+          createOnMount={removed}
+          apiRef={apiRef}
+          onSaved={refreshCounts}
+        />
       )}
 
-      <Editor date={isoDate} categoryKey={category.key} />
+      <Dialog
+        open={deleteOpen}
+        onClose={() => setDeleteOpen(false)}
+        title="删除本篇日记？"
+        description="删除后会进入回收站，保留 30 天；之后可恢复或彻底删除。"
+        footer={
+          <>
+            <Button onClick={() => setDeleteOpen(false)}>取消</Button>
+            <Button variant="destructive" loading={deleting} onClick={confirmDelete}>
+              删除
+            </Button>
+          </>
+        }
+      />
     </section>
   );
 }

@@ -14,6 +14,7 @@ import {
   wrappingInputRule,
 } from "prosemirror-inputrules";
 import { sjSchema, N, M } from "./schema";
+import { placeholderPlugin } from "./placeholder";
 import { countWords, plainTextOf, snapshotOf, type EditorSnapshot } from "./serialize";
 
 export type SaveState = "idle" | "dirty" | "saving" | "saved" | "error";
@@ -146,6 +147,7 @@ export class EditorController {
 
     return [
       history({ depth: 200, newGroupDelay: 500 }),
+      placeholderPlugin("开始写点什么…"),
       keymap({ "Mod-z": undo, "Mod-Shift-z": redo, "Mod-y": redo }),
       keymap(buildShortcuts()),
       keymap(baseKeymap),
