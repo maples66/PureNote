@@ -41,6 +41,25 @@ pub struct SearchHit {
     pub snippet: String,
 }
 
+/// 搜索筛选（design-spec §5.4：日期范围、分类、媒体类型）。
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SearchFilter {
+    pub category: Option<String>,
+    /// 'image' | 'audio' | 'video' | 'any'
+    pub media: Option<String>,
+    pub date_from: Option<String>,
+    pub date_to: Option<String>,
+}
+
+/// 搜索分页结果。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchResultPage {
+    pub hits: Vec<SearchHit>,
+    pub has_more: bool,
+}
+
 /// 保存正文的入参。
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]

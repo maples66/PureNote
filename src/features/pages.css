@@ -9,6 +9,15 @@
   height: 100%;
   min-height: 0;
 }
+.sj-page--timeline {
+  height: 100%;
+  min-height: 0;
+}
+.sj-tl-list {
+  flex: 1;
+  min-height: 0;
+  padding-right: 4px;
+}
 .sj-page--wide {
   max-width: 1120px;
 }
@@ -59,6 +68,16 @@
   font-size: 30px;
   line-height: 1.5;
   letter-spacing: 3px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  animation: sj-epi-in 180ms ease-out;
+}
+@keyframes sj-epi-in {
+  from {
+    opacity: 0;
+  }
 }
 .sj-ed-dateline {
   text-align: center;
@@ -280,6 +299,58 @@
 }
 .sj-loadmore {
   margin: 18px 0;
+}
+.sj-daycard {
+  border: var(--sj-border);
+  border-radius: var(--sj-radius-container);
+  background: var(--sj-surface);
+  padding: 14px 16px;
+  margin-bottom: 12px;
+  cursor: pointer;
+}
+.sj-daycard-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.sj-daycard-date {
+  color: var(--sj-ink-2);
+  font-size: 13px;
+}
+.sj-daycard-switch {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.sj-daycard-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  color: var(--sj-ink-2);
+  border: 1px solid transparent;
+}
+.sj-daycard-tab.active {
+  background: var(--sj-surface-2);
+  border-color: var(--sj-line-strong);
+  color: var(--sj-ink);
+}
+.sj-daycard-body {
+  display: flex;
+  gap: 12px;
+  min-height: 84px; /* 切换分类时卡片高度稳定，不跳动 */
+}
+.sj-daycard-body .sj-tl-cover {
+  width: 92px;
+  flex: 0 0 92px;
+}
+.sj-daycard-text {
+  flex: 1;
+  min-width: 0;
 }
 
 /* 设置（§5.5 对齐网格） */

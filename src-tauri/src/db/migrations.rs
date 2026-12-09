@@ -99,6 +99,8 @@ const MIGRATIONS: &[&str] = &[
         tokenize = 'trigram'
     );
     "#,
+    // 2: 媒体软删除撤销窗口
+    "ALTER TABLE media_assets ADD COLUMN removed_at INTEGER;",
 ];
 
 const BUILT_IN_CATEGORIES: &[(&str, &str, &str, &str, i64)] = &[
@@ -176,7 +178,7 @@ mod tests {
         let conn = Connection::open_in_memory().unwrap();
         conn.execute_batch("PRAGMA foreign_keys=ON").unwrap();
         migrate(&conn).unwrap();
-        assert_eq!(current_version(&conn).unwrap(), 1);
+        assert_eq!(current_version(&conn).unwrap(), 2);
         // 再跑一次不应报错、版本不变。
         migrate(&conn).unwrap();
         let n: i64 = conn

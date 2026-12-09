@@ -158,8 +158,9 @@
   margin: 0 auto;
   padding: var(--sj-space-8) var(--sj-space-10) var(--sj-space-16);
 }
-/* 编辑器视图：外层不滚，改由正文区内部滚动（工具栏/状态栏固定） */
-.sj-content[data-view="write"] {
+/* 编辑器/时间轴视图：外层不滚，改由内容区内部滚动（工具栏/状态栏/虚拟列表固定） */
+.sj-content[data-view="write"],
+.sj-content[data-view="timeline"] {
   overflow: hidden;
   display: flex;
   flex-direction: column;

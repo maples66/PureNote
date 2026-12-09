@@ -10,6 +10,7 @@ mod db;
 mod diagnostics;
 mod error;
 mod logging;
+mod media;
 mod time;
 
 use tauri::Manager;
@@ -34,6 +35,7 @@ pub fn run() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             // 打开本地 SQLite（首要数据源），执行迁移。
             let data_dir = app.path().app_data_dir()?;
@@ -44,6 +46,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::ping,
             commands::demo_not_found,
+            commands::pick_media_file,
             commands::get_today_entry,
             commands::get_or_create_entry,
             commands::get_entry_by_date,
@@ -66,6 +69,13 @@ pub fn run() {
             commands::create_snapshot,
             commands::list_snapshots,
             commands::inspect_snapshot,
+            commands::import_image,
+            commands::import_image_bytes,
+            commands::get_media,
+            commands::delete_media,
+            commands::restore_media,
+            commands::link_media,
+            commands::gc_media,
             diagnostics::collect_diagnostics
         ])
         .run(tauri::generate_context!())

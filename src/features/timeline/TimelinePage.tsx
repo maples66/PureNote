@@ -1,16 +1,22 @@
-import { useCallback, useEffect, useState } from "react";
-import { Chip, EmptyState, Icon } from "../../components";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Chip, EmptyState } from "../../components";
 import { isTauri, timelinePage } from "../../ipc/client";
 import type { TimelineEntryDTO } from "../../ipc/types";
 import { CATEGORIES } from "../types";
 import type { PageProps } from "../types";
-import { groupTimelineEntries } from "./grouping";
+import DayCard from "./DayCard";
+import VirtualList from "./VirtualList";
+import { groupByDay, groupTimelineEntries } from "./grouping";
 import "../pages.css";
 
-const COVER_ICON: Record<string, string> = { video: "video", image: "image", audio: "headphones" };
 const PAGE = 30;
+const ROW_H = 150;
 
-/** 时间轴：按年/月倒序分组，媒体封面优先级 video>image>audio；分页加载。 */
+type Row =
+  | { key: string; kind: "head"; label: string }
+  | { key: string; kind: "day"; day: ReturnType<typeof groupByDay>[number] };
+
+/** 时间轴：按年/月倒序分组、同日多分类卡片内切换；定高虚拟滚动 + 触底加载。 */
 export default function TimelinePage({ onNavigate }: PageProps) {
   const [filter, setFilter] = useState("all");
   const [entries, setEntries] = useState<TimelineEntryDTO[]>([]);
@@ -21,7 +27,7 @@ export default function TimelinePage({ onNavigate }: PageProps) {
 
   const load = useCallback(
     (before?: string) => {
-      if (!available) return;
+      if (!available || loading) return;
       setLoading(true);
       timelinePage(before ?? null, PAGE)
         .then((page) => {
@@ -32,17 +38,35 @@ export default function TimelinePage({ onNavigate }: PageProps) {
         .catch(() => setLoaded(true))
         .finally(() => setLoading(false));
     },
-    [available],
+    [available, loading],
   );
 
   useEffect(() => {
     load();
   }, [load]);
 
-  const groups = groupTimelineEntries(entries);
+  const rows = useMemo<Row[]>(() => {
+    const out: Row[] = [];
+    for (const g of groupTimelineEntries(entries)) {
+      out.push({
+        key: `h-${g.year}-${g.month}`,
+        kind: "head",
+        label: `${g.year} 年 · ${g.month} 月`,
+      });
+      for (const day of groupByDay(g.items)) {
+        out.push({ key: `d-${day.date}`, kind: "day", day });
+      }
+    }
+    return out;
+  }, [entries]);
+
+  const renderRow = useCallback((row: Row) => {
+    if (row.kind === "head") return <div className="sj-tl-group-head">{row.label}</div>;
+    return <DayCard date={row.day.date} items={row.day.items} />;
+  }, []);
 
   return (
-    <section className="sj-page">
+    <section className="sj-page sj-page--timeline">
       <h1 className="sj-page-title">时间轴</h1>
       <p className="sj-page-sub">沿着时间，慢慢回看写过的日子。</p>
 
@@ -79,47 +103,13 @@ export default function TimelinePage({ onNavigate }: PageProps) {
           action={<Chip onClick={() => onNavigate("write")}>开始写今天 →</Chip>}
         />
       ) : (
-        <>
-          {groups.map((g) => (
-            <div key={`${g.year}-${g.month}`}>
-              <div className="sj-tl-group-head">
-                {g.year} 年 · {g.month} 月
-              </div>
-              {g.items.map((it) => {
-                const hasCover = !!it.coverKind;
-                return (
-                  <article
-                    key={it.id}
-                    className={hasCover ? "sj-tl-item" : "sj-tl-item sj-tl-item--text"}
-                  >
-                    {hasCover && (
-                      <div className="sj-tl-cover" aria-hidden>
-                        <Icon name={COVER_ICON[it.coverKind as string] ?? "image"} size={22} />
-                      </div>
-                    )}
-                    <div>
-                      <div className="sj-tl-meta">
-                        {it.entryDate}
-                        <span className="sj-cat-dot" style={{ background: it.categoryColor }} />
-                        {it.categoryKey}
-                        {it.mediaCount > 0 && <span>· {it.mediaCount} 媒体</span>}
-                      </div>
-                      {it.title && <div className="sj-tl-title">{it.title}</div>}
-                      <div className="sj-tl-snippet">{it.snippet}</div>
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-          ))}
-          {cursor && (
-            <div className="sj-loadmore">
-              <Chip onClick={() => load(cursor)} disabled={loading}>
-                {loading ? "加载中…" : "加载更多"}
-              </Chip>
-            </div>
-          )}
-        </>
+        <VirtualList
+          className="sj-tl-list"
+          items={rows}
+          itemHeight={ROW_H}
+          renderItem={renderRow}
+          onEndReached={() => cursor && load(cursor)}
+        />
       )}
     </section>
   );

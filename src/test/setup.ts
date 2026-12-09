@@ -14,3 +14,8 @@ if (!window.matchMedia) {
       dispatchEvent: () => false,
     }) as unknown as MediaQueryList;
 }
+
+// jsdom 未实现 elementFromPoint；ProseMirror 的拖拽处理会用到。
+if (!document.elementFromPoint) {
+  document.elementFromPoint = () => null;
+}

@@ -4,7 +4,9 @@ import { isTauri, todayCategoryCounts } from "../../ipc/client";
 import { setSettings, useSettings } from "../../settings/store";
 import { CATEGORIES } from "../types";
 import type { CategoryDef, PageProps } from "../types";
+import { useMediaQuery } from "../useMediaQuery";
 import Editor, { type EditorApi } from "./Editor";
+import { epigraphVisible } from "./epigraph";
 import "../pages.css";
 import "./editor.css";
 
@@ -17,7 +19,10 @@ const pad = (n: number) => String(n).padStart(2, "0");
 export default function EditorPage(_props: PageProps) {
   const toast = useToast();
   const settings = useSettings();
-  const showEpigraph = settings.epigraph;
+  // 题记策略（design-spec §5.1）：默认显示；窗口高度 <650px 或正文聚焦时自动折叠；不改变设置项本身。
+  const narrowHeight = useMediaQuery("(max-height: 649px)");
+  const [bodyFocused, setBodyFocused] = useState(false);
+  const showEpigraph = epigraphVisible(settings.epigraph, narrowHeight, bodyFocused);
   const [category, setCategory] = useState<CategoryDef>(CATEGORIES[1] ?? CATEGORIES[0]!);
   const [phraseIdx, setPhraseIdx] = useState(0);
   const [counts, setCounts] = useState<Record<string, number>>({});
@@ -53,6 +58,22 @@ export default function EditorPage(_props: PageProps) {
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isoDate]);
+
+  useEffect(() => {
+    const onFocusIn = (e: FocusEvent) => {
+      if ((e.target as Element | null)?.closest?.(".sj-pm")) setBodyFocused(true);
+    };
+    const onFocusOut = (e: FocusEvent) => {
+      const t = e.relatedTarget as Element | null;
+      if (!t?.closest?.(".sj-pm")) setBodyFocused(false);
+    };
+    document.addEventListener("focusin", onFocusIn);
+    document.addEventListener("focusout", onFocusOut);
+    return () => {
+      document.removeEventListener("focusin", onFocusIn);
+      document.removeEventListener("focusout", onFocusOut);
+    };
+  }, []);
 
   const refreshCounts = () => {
     loadCounts().then(setCounts);

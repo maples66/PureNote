@@ -98,6 +98,32 @@ export interface SearchHitDTO {
   snippet: string;
 }
 
+/** 搜索筛选（design-spec §5.4）。 */
+export interface SearchFilterDTO {
+  category?: string | null;
+  media?: "image" | "audio" | "video" | "any" | null;
+  dateFrom?: string | null;
+  dateTo?: string | null;
+}
+
+/** 搜索分页结果。 */
+export interface SearchResultDTO {
+  hits: SearchHitDTO[];
+  hasMore: boolean;
+}
+
+/** 媒体资源，对应 Rust `MediaAsset`（camelCase）。 */
+export interface MediaAssetDTO {
+  id: string;
+  sha256: string;
+  kind: "image" | "audio" | "video";
+  mime: string;
+  path: string;
+  width: number | null;
+  height: number | null;
+  bytes: number;
+}
+
 /** 日历某日聚合。 */
 export interface CalendarDayDTO {
   date: string;
@@ -148,6 +174,14 @@ export const COMMANDS = {
   softDelete: "delete_entry",
   listTrash: "list_trash",
   restoreEntry: "restore_entry",
+  pickMediaFile: "pick_media_file",
+  importImage: "import_image",
+  importImageBytes: "import_image_bytes",
+  getMedia: "get_media",
+  deleteMedia: "delete_media",
+  restoreMedia: "restore_media",
+  linkMedia: "link_media",
+  gcMedia: "gc_media",
 } as const;
 
 /** 判断任意值是否为受支持的错误码。 */

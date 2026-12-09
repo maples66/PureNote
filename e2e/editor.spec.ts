@@ -28,12 +28,22 @@ test("标题输入触发保存且阅读模式隐藏工具栏", async ({ page }) 
   await expect(page.getByRole("toolbar", { name: "编辑工具栏" })).toHaveCount(0);
 });
 
+test("选区气泡工具条：选中文本出现气泡并含格式按钮", async ({ page }) => {
+  await page.goto("/");
+  await page.locator(".sj-pm").click();
+  await page.keyboard.type("选中我");
+  await page.keyboard.press("Control+A");
+  await expect(page.locator(".sj-bubble")).toBeVisible();
+  await expect(page.locator(".sj-bubble").getByRole("button", { name: "加粗" })).toHaveCount(1);
+  await expect(page.locator(".sj-bubble").getByRole("button", { name: "斜体" })).toHaveCount(1);
+});
+
 test("富文本渲染截图（加粗）", async ({ page }) => {
   await page.goto("/");
   await page.locator(".sj-pm").click();
   await page.keyboard.type("素笺让每一天都值得期待");
   await page.keyboard.press("Control+A");
-  await page.getByRole("button", { name: "加粗" }).click();
+  await page.locator(".sj-ed-toolbar").getByRole("button", { name: "加粗" }).click();
   await expect(page.locator(".sj-pm strong")).toBeVisible();
   await page.locator(".sj-editor").screenshot({ path: join(SHOTS, "editor-rich.png") });
 });

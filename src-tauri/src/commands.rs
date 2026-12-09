@@ -7,12 +7,15 @@
 use serde::Serialize;
 
 use crate::db::models::{
-    CalendarDay, Category, CategoryCount, Entry, SaveEntryInput, SearchHit, TimelineEntry,
+    CalendarDay, Category, CategoryCount, Entry, SaveEntryInput, SearchFilter, SearchResultPage,
+    TimelineEntry,
 };
 use crate::db::{validate_snapshot, Db};
 use crate::error::AppError;
+use crate::media::MediaAsset;
 use std::path::PathBuf;
 use tauri::{AppHandle, Manager, State};
+use tauri_plugin_dialog::DialogExt;
 
 /// `ping` 的返回负载。字段以 camelCase 暴露给前端。
 #[derive(Debug, Clone, Serialize)]
@@ -54,6 +57,18 @@ pub fn demo_not_found(entry_id: String) -> Result<(), AppError> {
             "entry"
         },
     })
+}
+
+/// M0-01 spike：调用系统原生文件选择对话框（图片），返回所选路径。
+/// 仅演示原生能力打通；真实媒体导入/压缩/去重属 M3(§5.6)。
+#[tauri::command]
+pub fn pick_media_file(app: AppHandle) -> Option<String> {
+    app.dialog()
+        .file()
+        .set_title("选择图片")
+        .add_filter("图片", &["png", "jpg", "jpeg", "webp", "gif"])
+        .blocking_pick_file()
+        .map(|p| p.to_string())
 }
 
 /// 返回今天（本地日期）指定分类的日记，不存在则创建。
@@ -161,9 +176,17 @@ pub fn list_trash(db: State<Db>) -> Result<Vec<Entry>, AppError> {
 }
 
 #[tauri::command]
-pub fn search_entries(db: State<Db>, query: String) -> Result<Vec<SearchHit>, AppError> {
-    db.lock()
-        .map(|c| crate::db::repository::search(&c, &query))?
+pub fn search_entries(
+    db: State<Db>,
+    query: String,
+    filter: Option<SearchFilter>,
+    offset: Option<i64>,
+    limit: Option<i64>,
+) -> Result<SearchResultPage, AppError> {
+    let f = filter.unwrap_or_default();
+    db.lock().map(|c| {
+        crate::db::repository::search_page(&c, &query, &f, offset.unwrap_or(0), limit.unwrap_or(50))
+    })?
 }
 
 #[tauri::command]
@@ -210,6 +233,70 @@ fn snapshot_dir(app: &AppHandle) -> Result<PathBuf, AppError> {
         .app_data_dir()
         .map_err(|e| AppError::Internal(format!("app data dir: {e}")))?;
     Ok(base.join("snapshots"))
+}
+
+fn media_dir(app: &AppHandle) -> Result<PathBuf, AppError> {
+    let base = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| AppError::Internal(format!("app data dir: {e}")))?;
+    Ok(base.join("media"))
+}
+
+/// 从磁盘路径导入一张图片（内容寻址、去重、方向修正、剥离 EXIF/GPS、缩放）。
+#[tauri::command]
+pub fn import_image(app: AppHandle, db: State<Db>, path: String) -> Result<MediaAsset, AppError> {
+    let dir = media_dir(&app)?;
+    let bytes = std::fs::read(&path).map_err(|_| AppError::NotFound {
+        what: "media source file",
+    })?;
+    db.lock()
+        .map(|c| crate::media::import_image(&c, &dir, &bytes))?
+}
+
+/// 从字节导入图片（拖拽/剪贴板粘贴走这条；失败回滚由 media::import_image 保证）。
+#[tauri::command]
+pub fn import_image_bytes(
+    app: AppHandle,
+    db: State<Db>,
+    bytes: Vec<u8>,
+) -> Result<MediaAsset, AppError> {
+    let dir = media_dir(&app)?;
+    db.lock()
+        .map(|c| crate::media::import_image(&c, &dir, &bytes))?
+}
+
+#[tauri::command]
+pub fn get_media(db: State<Db>, id: String) -> Result<MediaAsset, AppError> {
+    db.lock().map(|c| crate::media::get_asset(&c, &id))?
+}
+
+#[tauri::command]
+pub fn delete_media(db: State<Db>, id: String) -> Result<(), AppError> {
+    db.lock().map(|c| crate::media::mark_deleted(&c, &id))?
+}
+
+#[tauri::command]
+pub fn restore_media(db: State<Db>, id: String) -> Result<(), AppError> {
+    db.lock().map(|c| crate::media::restore(&c, &id))?
+}
+
+/// 关联日记条目与媒体资源（正文节点只引用 mediaId）。
+#[tauri::command]
+pub fn link_media(db: State<Db>, entry_id: String, media_id: String) -> Result<(), AppError> {
+    db.lock()
+        .map(|c| crate::media::link_entry_media(&c, &entry_id, &media_id))?
+}
+
+#[tauri::command]
+pub fn gc_media(app: AppHandle, db: State<Db>) -> Result<usize, AppError> {
+    const UNDO_WINDOW: i64 = 30 * 24 * 3600 * 1000; // 30 天
+    let dir = media_dir(&app)?;
+    db.lock().map(|c| {
+        let purged = crate::media::gc(&c, crate::time::now_ms(), UNDO_WINDOW)?;
+        let orphans = crate::media::sweep_orphans(&c, &dir)?;
+        Ok(purged + orphans)
+    })?
 }
 
 #[tauri::command]

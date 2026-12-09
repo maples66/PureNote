@@ -3,7 +3,10 @@
 
 use rusqlite::{params, Connection, OptionalExtension};
 
-use super::models::{CalendarDay, CalendarDot, Category, Entry, SearchHit, TimelineEntry};
+use super::models::{
+    CalendarDay, CalendarDot, Category, Entry, SearchFilter, SearchHit, SearchResultPage,
+    TimelineEntry,
+};
 use crate::error::AppError;
 use crate::time;
 
@@ -422,28 +425,74 @@ fn build_snippet(hay: &str, query: &str) -> String {
     }
 }
 
-/// 全文检索。策略（实施计划 §6.2 实测项）：
-/// - 查询 ≥3 字符 → 走 FTS5 trigram；命中即用。
-/// - 查询 <3 字符（如两字中文）或 FTS 无结果 → LIKE 回退，保证两字中文可命中。
-pub fn search(conn: &Connection, query: &str) -> Result<Vec<SearchHit>, AppError> {
+// ---------- 搜索分页 + 筛选 ----------
+
+/// 带筛选与游标分页的搜索（design-spec §5.4：日期/分类/媒体筛选、结果分页）。
+pub fn search_page(
+    conn: &Connection,
+    query: &str,
+    filter: &SearchFilter,
+    offset: i64,
+    limit: i64,
+) -> Result<SearchResultPage, AppError> {
     let q = query.trim();
     if q.is_empty() {
-        return Ok(Vec::new());
+        return Ok(SearchResultPage {
+            hits: Vec::new(),
+            has_more: false,
+        });
     }
+    let fetch = limit + 1;
 
+    // 公共过滤（参数从 ?2 起编号）
+    let mut where_parts: Vec<String> = vec!["e.deleted_at IS NULL".to_string()];
+    let mut vals: Vec<String> = Vec::new();
+    let mut idx = 2usize;
+    if let Some(c) = &filter.category {
+        where_parts.push(format!("e.category_key = ?{idx}"));
+        vals.push(c.clone());
+        idx += 1;
+    }
+    if let Some(f) = &filter.date_from {
+        where_parts.push(format!("e.entry_date >= ?{idx}"));
+        vals.push(f.clone());
+        idx += 1;
+    }
+    if let Some(t) = &filter.date_to {
+        where_parts.push(format!("e.entry_date <= ?{idx}"));
+        vals.push(t.clone());
+        idx += 1;
+    }
+    if let Some(m) = &filter.media {
+        where_parts.push(format!(
+            "EXISTS(SELECT 1 FROM entry_media em JOIN media_assets ma ON ma.id=em.media_id WHERE em.entry_id=e.id AND (?{idx}='any' OR ma.kind=?{idx}))"
+        ));
+        vals.push(m.clone());
+        idx += 1;
+    }
+    let where_sql = where_parts.join(" AND ");
+    let limit_ph = format!("?{idx}");
+    let offset_ph = format!("?{}", idx + 1);
+
+    // FTS 路径（≥3 字符）
     if q.chars().count() >= 3 {
         let fts_q = format!("\"{}\"", q.replace('"', "\"\""));
-        let mut stmt = conn
-            .prepare(
-                "SELECT e.id, e.entry_date, e.category_key, e.title,
-                        snippet(entries_fts, 1, '<mark>', '</mark>', '…', 12)
-                 FROM entries_fts JOIN entries e ON e.id = entries_fts.entry_id
-                 WHERE entries_fts MATCH ?1 AND e.deleted_at IS NULL
-                 ORDER BY rank LIMIT 50",
-            )
-            .map_err(db_err)?;
-        let rows = stmt
-            .query_map(params![fts_q], |r| {
+        let sql = format!(
+            "SELECT e.id, e.entry_date, e.category_key, e.title,
+                    snippet(entries_fts, 1, '<mark>', '</mark>', '…', 12)
+             FROM entries_fts JOIN entries e ON e.id = entries_fts.entry_id
+             WHERE entries_fts MATCH ?1 AND {where_sql}
+             ORDER BY rank LIMIT {limit_ph} OFFSET {offset_ph}"
+        );
+        let mut params: Vec<&dyn rusqlite::ToSql> = vec![&fts_q];
+        for v in &vals {
+            params.push(v);
+        }
+        params.push(&fetch);
+        params.push(&offset);
+        let mut stmt = conn.prepare(&sql).map_err(db_err)?;
+        let hits = stmt
+            .query_map(rusqlite::params_from_iter(params), |r| {
                 Ok(SearchHit {
                     entry_id: r.get(0)?,
                     entry_date: r.get(1)?,
@@ -452,25 +501,34 @@ pub fn search(conn: &Connection, query: &str) -> Result<Vec<SearchHit>, AppError
                     snippet: r.get(4)?,
                 })
             })
+            .map_err(db_err)?
+            .collect::<Result<Vec<_>, _>>()
             .map_err(db_err)?;
-        let hits = rows.collect::<Result<Vec<_>, _>>().map_err(db_err)?;
         if !hits.is_empty() {
-            return Ok(hits);
+            let has_more = hits.len() as i64 > limit;
+            let mut h = hits;
+            h.truncate(limit as usize);
+            return Ok(SearchResultPage { hits: h, has_more });
         }
     }
 
-    // LIKE 回退（含两字中文）
+    // LIKE 回退（含两字中文与筛选）
     let pattern = format!("%{}%", escape_like(q));
-    let mut stmt = conn
-        .prepare(
-            "SELECT e.id, e.entry_date, e.category_key, e.title, e.search_text
-             FROM entries e
-             WHERE e.deleted_at IS NULL AND (e.search_text LIKE ?1 ESCAPE '\\' OR e.title LIKE ?1 ESCAPE '\\')
-             ORDER BY e.entry_date DESC LIMIT 50",
-        )
-        .map_err(db_err)?;
-    let rows = stmt
-        .query_map(params![pattern], |r| {
+    let sql = format!(
+        "SELECT e.id, e.entry_date, e.category_key, e.title, e.search_text
+         FROM entries e
+         WHERE (e.search_text LIKE ?1 ESCAPE '\\' OR e.title LIKE ?1 ESCAPE '\\') AND {where_sql}
+         ORDER BY e.entry_date DESC LIMIT {limit_ph} OFFSET {offset_ph}"
+    );
+    let mut params: Vec<&dyn rusqlite::ToSql> = vec![&pattern];
+    for v in &vals {
+        params.push(v);
+    }
+    params.push(&fetch);
+    params.push(&offset);
+    let mut stmt = conn.prepare(&sql).map_err(db_err)?;
+    let hits = stmt
+        .query_map(rusqlite::params_from_iter(params), |r| {
             let hay: String = r.get(4)?;
             Ok(SearchHit {
                 entry_id: r.get(0)?,
@@ -480,8 +538,13 @@ pub fn search(conn: &Connection, query: &str) -> Result<Vec<SearchHit>, AppError
                 snippet: build_snippet(&hay, q),
             })
         })
+        .map_err(db_err)?
+        .collect::<Result<Vec<_>, _>>()
         .map_err(db_err)?;
-    rows.collect::<Result<Vec<_>, _>>().map_err(db_err)
+    let has_more = hits.len() as i64 > limit;
+    let mut h = hits;
+    h.truncate(limit as usize);
+    Ok(SearchResultPage { hits: h, has_more })
 }
 
 // ---------- 日历聚合 ----------
@@ -653,6 +716,12 @@ mod tests {
         conn
     }
 
+    fn hits_of(c: &Connection, q: &str) -> Vec<SearchHit> {
+        search_page(c, q, &SearchFilter::default(), 0, 50)
+            .unwrap()
+            .hits
+    }
+
     #[test]
     fn get_or_create_is_idempotent() {
         let c = fresh();
@@ -731,10 +800,10 @@ mod tests {
         )
         .unwrap();
         // trigram 需要 >=3 字符（2 字中文检索的已知风险点，见实施计划 §6.2）
-        let hits = search(&c, "同步机").unwrap();
+        let hits = hits_of(&c, "同步机");
         assert!(hits.iter().any(|h| h.entry_id == e.id));
         soft_delete(&c, &e.id).unwrap();
-        assert!(search(&c, "同步机").unwrap().is_empty());
+        assert!(hits_of(&c, "同步机").is_empty());
     }
 
     #[test]
@@ -889,14 +958,98 @@ mod tests {
         )
         .unwrap();
         // 两字中文：trigram 命中不了，应经 LIKE 回退命中
-        let hits2 = search(&c, "同步").unwrap();
+        let hits2 = hits_of(&c, "同步");
         assert!(hits2.iter().any(|h| h.entry_id == e.id));
         assert!(hits2[0].snippet.contains("<mark>同步</mark>"));
         // 三字：走 FTS 也应命中
-        let hits3 = search(&c, "同步机").unwrap();
+        let hits3 = hits_of(&c, "同步机");
         assert!(hits3.iter().any(|h| h.entry_id == e.id));
         // 空查询返回空
-        assert!(search(&c, "   ").unwrap().is_empty());
+        assert!(hits_of(&c, "   ").is_empty());
+    }
+
+    #[test]
+    fn search_page_filters_and_pagination() {
+        let c = fresh();
+        // 三个条目：life 12-01(带图)、work 12-02、life 12-03
+        let a = entry_get_or_create(&c, "2026-12-01", "life").unwrap();
+        save_entry(
+            &c,
+            &SaveEntryInput {
+                id: a.id.clone(),
+                title: None,
+                body_json: "{}".into(),
+                plain_text: "同步机制A".into(),
+                expected_revision: None,
+            },
+        )
+        .unwrap();
+        add_media(&c, &a.id, "image", "shaA");
+        let b = entry_get_or_create(&c, "2026-12-02", "work").unwrap();
+        save_entry(
+            &c,
+            &SaveEntryInput {
+                id: b.id.clone(),
+                title: None,
+                body_json: "{}".into(),
+                plain_text: "同步机制B".into(),
+                expected_revision: None,
+            },
+        )
+        .unwrap();
+        let d = entry_get_or_create(&c, "2026-12-03", "life").unwrap();
+        save_entry(
+            &c,
+            &SaveEntryInput {
+                id: d.id.clone(),
+                title: None,
+                body_json: "{}".into(),
+                plain_text: "同步机制C".into(),
+                expected_revision: None,
+            },
+        )
+        .unwrap();
+
+        let all = search_page(&c, "同步机制", &SearchFilter::default(), 0, 10).unwrap();
+        assert_eq!(all.hits.len(), 3);
+        assert!(!all.has_more);
+
+        // 分类筛选 life → 2 条
+        let f = SearchFilter {
+            category: Some("life".into()),
+            ..Default::default()
+        };
+        let only_life = search_page(&c, "同步机制", &f, 0, 10).unwrap();
+        assert_eq!(only_life.hits.len(), 2);
+
+        // 媒体筛选 any → 1 条（仅 a 有媒体）
+        let fm = SearchFilter {
+            media: Some("any".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            search_page(&c, "同步机制", &fm, 0, 10).unwrap().hits.len(),
+            1
+        );
+
+        // 日期范围 12-02..12-03 → 2 条
+        let fd = SearchFilter {
+            date_from: Some("2026-12-02".into()),
+            date_to: Some("2026-12-03".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            search_page(&c, "同步机制", &fd, 0, 10).unwrap().hits.len(),
+            2
+        );
+
+        // 分页：limit 2 → 第一页 2 条 has_more，第二页 1 条
+        let p0 = search_page(&c, "同步机制", &SearchFilter::default(), 0, 2).unwrap();
+        assert_eq!(p0.hits.len(), 2);
+        assert!(p0.has_more);
+        let p1 = search_page(&c, "同步机制", &SearchFilter::default(), 2, 2).unwrap();
+        assert_eq!(p1.hits.len(), 1);
+        assert!(!p1.has_more);
     }
 
     #[test]

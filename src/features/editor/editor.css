@@ -161,6 +161,30 @@
   color: var(--sj-ink-3);
   font-size: 13px;
 }
+/* 选区气泡工具条 */
+.sj-bubble {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  background: var(--sj-ink);
+  border-radius: 8px;
+  box-shadow: var(--sj-shadow-float);
+  z-index: 20;
+  transform: translateX(-50%);
+}
+.sj-bubble button {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  color: var(--sj-surface);
+}
+.sj-bubble button:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
 .sj-ed-surface[data-ready="true"] .sj-ed-loading {
   display: none;
 }

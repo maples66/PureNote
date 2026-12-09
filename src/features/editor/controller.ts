@@ -52,6 +52,8 @@ export interface ControllerOptions {
   onPersist: (input: PersistInput) => Promise<void>;
   onDraft?: (input: PersistInput) => void | Promise<void>;
   getTitle?: () => string;
+  /** 拖拽/粘贴进来的图片文件（交给上层导入并插入节点）。 */
+  onFiles?: (files: File[]) => void;
   timers?: Timers;
 }
 
@@ -65,6 +67,7 @@ export interface EditorSnapshotView {
   saveState: SaveState;
   composing: boolean;
   reading: boolean;
+  hasTextSelection: boolean;
 }
 
 /**
@@ -131,6 +134,22 @@ export class EditorController {
             view.dispatch(view.state.tr.setMeta("composition-end", true));
             return false;
           },
+          drop: (_view, event) => {
+            const files = imageFiles((event as DragEvent).dataTransfer?.files);
+            if (files.length) {
+              this.opts.onFiles?.(files);
+              return true; // 阻止默认，避免插入原始内容
+            }
+            return false;
+          },
+          paste: (_view, event) => {
+            const files = imageFiles((event as ClipboardEvent).clipboardData?.files);
+            if (files.length) {
+              this.opts.onFiles?.(files);
+              return true;
+            }
+            return false;
+          },
         },
       },
       view: () => ({
@@ -181,6 +200,20 @@ export class EditorController {
       saveState: this.saveState,
       composing: this.composing,
       reading: this.readingMode,
+      hasTextSelection: !this.view.state.selection.empty,
+    };
+  }
+
+  /** 选区矩形（视口坐标）；无文本选区返回 null。用于定位气泡工具条。 */
+  selectionRect(): { top: number; left: number; bottom: number } | null {
+    const { state } = this.view;
+    if (state.selection.empty) return null;
+    const from = this.view.coordsAtPos(state.selection.from);
+    const to = this.view.coordsAtPos(state.selection.to);
+    return {
+      top: Math.min(from.top, to.top),
+      bottom: Math.max(from.bottom, to.bottom),
+      left: (from.left + to.left) / 2,
     };
   }
 
@@ -435,6 +468,12 @@ function buildShortcuts() {
     "Mod-i": toggleMark(M("em")),
     "Mod-u": toggleMark(M("underline")),
   };
+}
+
+/** 从 FileList 中筛出图片文件。 */
+function imageFiles(files?: FileList | null): File[] {
+  if (!files) return [];
+  return Array.from(files).filter((f) => f.type.startsWith("image/"));
 }
 
 function buildInputRules() {

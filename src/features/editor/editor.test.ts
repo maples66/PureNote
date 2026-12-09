@@ -226,3 +226,47 @@ describe("自动保存 / 草稿 / composition 守护", () => {
     expect(snap.canUndo).toBe(false);
   });
 });
+
+describe("拖拽 / 粘贴图片", () => {
+  function mountWith(onFiles: (files: File[]) => void) {
+    const el = document.createElement("div");
+    document.body.append(el);
+    return new EditorController(el, { onPersist: async () => {}, onFiles }, emptyDoc());
+  }
+
+  const dt = (files: File[]) => ({ files, getData: () => "", setData: () => {} });
+
+  it("drop 图片文件触发 onFiles", () => {
+    const onFiles = vi.fn();
+    const ctrl = mountWith(onFiles);
+    const file = new File([new Uint8Array([1, 2, 3])], "a.png", { type: "image/png" });
+    const ev = new Event("drop", { bubbles: true, cancelable: true });
+    Object.assign(ev, { dataTransfer: dt([file]) });
+    ctrl.view.dom.dispatchEvent(ev);
+    expect(onFiles).toHaveBeenCalledTimes(1);
+    expect(onFiles.mock.calls[0]?.[0]).toHaveLength(1);
+    ctrl.destroy();
+  });
+
+  it("paste 图片文件触发 onFiles", () => {
+    const onFiles = vi.fn();
+    const ctrl = mountWith(onFiles);
+    const file = new File([new Uint8Array([1])], "b.png", { type: "image/png" });
+    const ev = new Event("paste", { bubbles: true, cancelable: true });
+    Object.assign(ev, { clipboardData: dt([file]) });
+    ctrl.view.dom.dispatchEvent(ev);
+    expect(onFiles).toHaveBeenCalledTimes(1);
+    ctrl.destroy();
+  });
+
+  it("非图片文件不触发 onFiles", () => {
+    const onFiles = vi.fn();
+    const ctrl = mountWith(onFiles);
+    const file = new File([new Uint8Array([1])], "a.txt", { type: "text/plain" });
+    const ev = new Event("drop", { bubbles: true, cancelable: true });
+    Object.assign(ev, { dataTransfer: dt([file]) });
+    ctrl.view.dom.dispatchEvent(ev);
+    expect(onFiles).not.toHaveBeenCalled();
+    ctrl.destroy();
+  });
+});

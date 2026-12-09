@@ -1,30 +1,47 @@
 import { useEffect, useState } from "react";
-import { Chip, EmptyState, TextInput } from "../../components";
+import { Chip, EmptyState, SelectInput, TextInput } from "../../components";
 import { isTauri, searchEntries } from "../../ipc/client";
-import type { SearchHitDTO } from "../../ipc/types";
+import type { SearchFilterDTO, SearchHitDTO } from "../../ipc/types";
+import { CATEGORIES } from "../types";
 import type { PageProps } from "../types";
 import "../pages.css";
 import "./search.css";
 
-/** 搜索：全文检索（FTS≥3 / 两字中文 LIKE 回退，后端 §5.5）。 */
+const PAGE = 20;
+
+/** 搜索：全文检索 + 独立筛选面板（日期/分类/媒体）+ 结果分页（design-spec §5.4）。 */
 export default function SearchPage(_props: PageProps) {
   const [query, setQuery] = useState("");
+  const [category, setCategory] = useState<string>("");
+  const [media, setMedia] = useState<string>("");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const [showFilters, setShowFilters] = useState(false);
   const [hits, setHits] = useState<SearchHitDTO[]>([]);
+  const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(false);
   const available = isTauri();
+
+  const filter: SearchFilterDTO = {
+    category: category || null,
+    media: (media || null) as SearchFilterDTO["media"],
+    dateFrom: dateFrom || null,
+    dateTo: dateTo || null,
+  };
 
   useEffect(() => {
     if (!available) return;
     const q = query.trim();
     if (!q) {
       setHits([]);
+      setHasMore(false);
       return;
     }
     let alive = true;
     setLoading(true);
     const t = setTimeout(() => {
-      searchEntries(q)
-        .then((r) => alive && setHits(r))
+      searchEntries(q, filter, 0, PAGE)
+        .then((r) => alive && (setHits(r.hits), setHasMore(r.hasMore)))
         .catch(() => alive && setHits([]))
         .finally(() => alive && setLoading(false));
     }, 260);
@@ -32,7 +49,28 @@ export default function SearchPage(_props: PageProps) {
       alive = false;
       clearTimeout(t);
     };
-  }, [query, available]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query, category, media, dateFrom, dateTo, available]);
+
+  const loadMore = () => {
+    const q = query.trim();
+    if (!q) return;
+    setLoading(true);
+    searchEntries(q, filter, hits.length, PAGE)
+      .then((r) => {
+        setHits((prev) => [...prev, ...r.hits]);
+        setHasMore(r.hasMore);
+      })
+      .catch(() => undefined)
+      .finally(() => setLoading(false));
+  };
+
+  const clearFilters = () => {
+    setCategory("");
+    setMedia("");
+    setDateFrom("");
+    setDateTo("");
+  };
 
   return (
     <section className="sj-page">
@@ -47,10 +85,59 @@ export default function SearchPage(_props: PageProps) {
       />
 
       <div className="sj-filters" style={{ marginTop: 16 }}>
-        <Chip active>全部时间</Chip>
-        <Chip>选择分类</Chip>
-        <Chip>含媒体</Chip>
+        <Chip active={showFilters} onClick={() => setShowFilters((s) => !s)}>
+          筛选
+        </Chip>
+        {category && (
+          <Chip active onClick={() => setCategory("")}>
+            分类：{category} ✕
+          </Chip>
+        )}
+        {media && (
+          <Chip active onClick={() => setMedia("")}>
+            含媒体 ✕
+          </Chip>
+        )}
       </div>
+
+      {showFilters && (
+        <div className="sj-filter-panel">
+          <SelectInput
+            label="分类"
+            value={category}
+            onChange={(e) => setCategory(e.currentTarget.value)}
+          >
+            <option value="">全部分类</option>
+            {CATEGORIES.map((c) => (
+              <option key={c.key} value={c.key}>
+                {c.label}
+              </option>
+            ))}
+          </SelectInput>
+          <SelectInput label="媒体" value={media} onChange={(e) => setMedia(e.currentTarget.value)}>
+            <option value="">不限</option>
+            <option value="any">含任意媒体</option>
+            <option value="image">图片</option>
+            <option value="audio">音频</option>
+            <option value="video">视频</option>
+          </SelectInput>
+          <TextInput
+            label="起始日期"
+            type="date"
+            value={dateFrom}
+            onChange={(e) => setDateFrom(e.currentTarget.value)}
+          />
+          <TextInput
+            label="结束日期"
+            type="date"
+            value={dateTo}
+            onChange={(e) => setDateTo(e.currentTarget.value)}
+          />
+          <button type="button" className="sj-tool-btn" onClick={clearFilters}>
+            清空筛选
+          </button>
+        </div>
+      )}
 
       {!available ? (
         <EmptyState
@@ -58,7 +145,7 @@ export default function SearchPage(_props: PageProps) {
           title="在应用内检索你的日记"
           description="全文检索依赖本地数据库，请在桌面/移动端应用中使用。"
         />
-      ) : loading ? (
+      ) : loading && hits.length === 0 ? (
         <p className="sj-note">检索中…</p>
       ) : query.trim() === "" ? (
         <p className="sj-note">输入关键词开始查找。</p>
@@ -66,24 +153,29 @@ export default function SearchPage(_props: PageProps) {
         <EmptyState
           icon="search"
           title={`未找到与「${query}」相关的日记`}
-          description="试试更短的关键词，或按日期浏览。"
+          description="试试更短的关键词，或清空筛选后按日期浏览。"
         />
       ) : (
-        <ul className="sj-results">
-          {hits.map((h) => (
-            <li key={h.entryId} className="sj-result">
-              <div className="sj-result-meta">
-                {h.entryDate} · {h.categoryKey}
-              </div>
-              {h.title && <div className="sj-result-title">{h.title}</div>}
-              <div
-                className="sj-result-snip"
-                // 后端 snippet 已安全包裹 <mark>，仅含检索摘要，不含密钥/正文之外的内容
-                dangerouslySetInnerHTML={{ __html: h.snippet }}
-              />
-            </li>
-          ))}
-        </ul>
+        <>
+          <ul className="sj-results">
+            {hits.map((h) => (
+              <li key={h.entryId} className="sj-result">
+                <div className="sj-result-meta">
+                  {h.entryDate} · {h.categoryKey}
+                </div>
+                {h.title && <div className="sj-result-title">{h.title}</div>}
+                <div className="sj-result-snip" dangerouslySetInnerHTML={{ __html: h.snippet }} />
+              </li>
+            ))}
+          </ul>
+          {hasMore && (
+            <div className="sj-loadmore">
+              <Chip onClick={loadMore} disabled={loading}>
+                {loading ? "加载中…" : "加载更多"}
+              </Chip>
+            </div>
+          )}
+        </>
       )}
     </section>
   );

@@ -11,9 +11,11 @@ import type {
   DiagnosticsBundle,
   EntryDTO,
   IPCError,
+  MediaAssetDTO,
   PingResponse,
   SaveEntryInput,
-  SearchHitDTO,
+  SearchFilterDTO,
+  SearchResultDTO,
   TimelineEntryDTO,
 } from "./types";
 
@@ -139,8 +141,18 @@ export function clearDraft(key: string): Promise<void> {
 
 // ---------- M2：搜索 / 日历 / 时间轴 / 冲突副本 ----------
 
-export function searchEntries(query: string): Promise<SearchHitDTO[]> {
-  return callCommand<SearchHitDTO[]>(COMMANDS.searchEntries, { query });
+export function searchEntries(
+  query: string,
+  filter?: SearchFilterDTO,
+  offset = 0,
+  limit = 50,
+): Promise<SearchResultDTO> {
+  return callCommand<SearchResultDTO>(COMMANDS.searchEntries, {
+    query,
+    filter: filter ?? null,
+    offset,
+    limit,
+  });
 }
 
 export function calendarMonth(year: number, month: number): Promise<CalendarDayDTO[]> {
@@ -172,4 +184,41 @@ export function listTrash(): Promise<EntryDTO[]> {
 
 export function restoreEntry(id: string): Promise<EntryDTO> {
   return callCommand<EntryDTO>(COMMANDS.restoreEntry, { id });
+}
+
+// ---------- M3：媒体 ----------
+
+/** 打开原生文件选择框，返回所选路径（M0-01 spike）。 */
+export function pickMediaFile(): Promise<string | null> {
+  return callCommand<string | null>(COMMANDS.pickMediaFile);
+}
+
+/** 导入图片：内容寻址、去重、方向/EXIF 处理、缩放。返回 mediaId 资源。 */
+export function importImage(path: string): Promise<MediaAssetDTO> {
+  return callCommand<MediaAssetDTO>(COMMANDS.importImage, { path });
+}
+
+/** 从字节导入图片（拖拽/剪贴板粘贴）。 */
+export function importImageBytes(bytes: number[]): Promise<MediaAssetDTO> {
+  return callCommand<MediaAssetDTO>(COMMANDS.importImageBytes, { bytes });
+}
+
+export function getMedia(id: string): Promise<MediaAssetDTO> {
+  return callCommand<MediaAssetDTO>(COMMANDS.getMedia, { id });
+}
+
+export function deleteMedia(id: string): Promise<void> {
+  return callCommand<void>(COMMANDS.deleteMedia, { id });
+}
+
+export function restoreMedia(id: string): Promise<void> {
+  return callCommand<void>(COMMANDS.restoreMedia, { id });
+}
+
+export function linkMedia(entryId: string, mediaId: string): Promise<void> {
+  return callCommand<void>(COMMANDS.linkMedia, { entryId, mediaId });
+}
+
+export function gcMedia(): Promise<number> {
+  return callCommand<number>(COMMANDS.gcMedia);
 }

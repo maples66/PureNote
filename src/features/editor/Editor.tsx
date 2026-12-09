@@ -1,9 +1,16 @@
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from "react";
 import "prosemirror-view/style/prosemirror.css";
-import { Button, useToast } from "../../components";
+import { Button, Icon, useToast } from "../../components";
 import { EditorController, type EditorSnapshotView } from "./controller";
 import { EntrySession } from "./persistence";
-import { normalizeError } from "../../ipc/client";
+import { convertFileSrc } from "@tauri-apps/api/core";
+import {
+  importImage,
+  importImageBytes,
+  isTauri,
+  normalizeError,
+  pickMediaFile,
+} from "../../ipc/client";
 import { Toolbar } from "./Toolbar";
 import "./editor.css";
 
@@ -33,6 +40,7 @@ const INITIAL_SNAP: EditorSnapshotView = {
   saveState: "idle",
   composing: false,
   reading: false,
+  hasTextSelection: false,
 };
 
 /** 真实 ProseMirror 编辑器：正文 + 标题 + 三级工具栏 + 自动保存/草稿。失败可重试。 */
@@ -44,9 +52,14 @@ export default function Editor({
   onSaved,
 }: EditorProps) {
   const hostRef = useRef<HTMLDivElement>(null);
+  const surfaceRef = useRef<HTMLDivElement>(null);
   const ctrlRef = useRef<EditorController | null>(null);
   const sessionRef = useRef<EntrySession | null>(null);
   const titleRef = useRef("");
+  const onSavedRef = useRef(onSaved);
+  useEffect(() => {
+    onSavedRef.current = onSaved;
+  }, [onSaved]);
   const [title, setTitle] = useState("");
   const [snap, setSnap] = useState<EditorSnapshotView>(INITIAL_SNAP);
   const [ready, setReady] = useState(false);
@@ -79,10 +92,25 @@ export default function Editor({
           {
             onPersist: async (input) => {
               await session.persist(input);
-              onSaved?.();
+              onSavedRef.current?.();
             },
             onDraft: (input) => session.storeDraft(input),
             getTitle: () => titleRef.current,
+            onFiles: async (files) => {
+              for (const f of files) {
+                try {
+                  const buf = new Uint8Array(await f.arrayBuffer());
+                  const asset = await importImageBytes(Array.from(buf));
+                  ctrlRef.current?.insertMedia("image", {
+                    mediaId: asset.id,
+                    src: convertFileSrc(asset.path),
+                    alt: "",
+                  });
+                } catch {
+                  toast("图片导入失败", "error");
+                }
+              }
+            },
           },
           useDoc,
         );
@@ -111,7 +139,7 @@ export default function Editor({
       sessionRef.current = null;
       setReady(false);
     };
-  }, [date, categoryKey, createOnMount, apiRef, onSaved, toast, attempt]);
+  }, [date, categoryKey, createOnMount, apiRef, toast, attempt]);
 
   const onTitle = useCallback((v: string) => {
     titleRef.current = v;
@@ -135,6 +163,17 @@ export default function Editor({
           : snap.saveState === "error"
             ? "保存失败"
             : "已保存";
+
+  const bubbleStyle = (() => {
+    if (!snap.hasTextSelection || snap.composing || snap.reading || loadError) return null;
+    const rect = ctrlRef.current?.selectionRect();
+    const surface = surfaceRef.current?.getBoundingClientRect();
+    if (!rect || !surface) return null;
+    return {
+      top: Math.max(0, rect.top - surface.top - 42),
+      left: Math.max(4, rect.left - surface.left - 60),
+    } as const;
+  })();
 
   return (
     <div className="sj-editor">
@@ -161,13 +200,37 @@ export default function Editor({
             ctrl()?.insertMedia(kind, attrs);
             toast("已插入占位节点；媒体文件管线见 §5.6");
           }}
+          insertImage={async () => {
+            if (!isTauri()) {
+              toast("图片导入需在应用内使用", "error");
+              return;
+            }
+            try {
+              const path = await pickMediaFile();
+              if (!path) return;
+              const asset = await importImage(path);
+              ctrl()?.insertMedia("image", {
+                mediaId: asset.id,
+                src: convertFileSrc(asset.path),
+                alt: "",
+              });
+              toast("已插入图片");
+            } catch {
+              toast("图片导入失败", "error");
+            }
+          }}
           undo={() => ctrl()?.doUndo()}
           redo={() => ctrl()?.doRedo()}
           toggleReading={toggleReading}
         />
       )}
 
-      <div className="sj-ed-surface" data-ready={ready} data-reading={snap.reading}>
+      <div
+        className="sj-ed-surface"
+        ref={surfaceRef}
+        data-ready={ready}
+        data-reading={snap.reading}
+      >
         {loadError ? (
           <div className="sj-ed-error">
             <p>正文加载失败</p>
@@ -180,6 +243,37 @@ export default function Editor({
           <div ref={hostRef} className="sj-pm-host" />
         )}
         {!ready && !loadError && <div className="sj-ed-loading">正在载入今天的日记…</div>}
+
+        {bubbleStyle && (
+          <div className="sj-bubble" style={bubbleStyle} onMouseDown={(e) => e.preventDefault()}>
+            <button type="button" aria-label="加粗" onClick={() => ctrl()?.toggleMark("strong")}>
+              <strong>B</strong>
+            </button>
+            <button type="button" aria-label="斜体" onClick={() => ctrl()?.toggleMark("em")}>
+              <em>I</em>
+            </button>
+            <button
+              type="button"
+              aria-label="下划线"
+              onClick={() => ctrl()?.toggleMark("underline")}
+            >
+              <u>U</u>
+            </button>
+            <button type="button" aria-label="高亮" onClick={() => ctrl()?.toggleMark("highlight")}>
+              <Icon name="quote" size={16} />
+            </button>
+            <button
+              type="button"
+              aria-label="链接"
+              onClick={() => {
+                const url = window.prompt("链接地址");
+                if (url) ctrl()?.setLink(url);
+              }}
+            >
+              <Icon name="link" size={16} />
+            </button>
+          </div>
+        )}
       </div>
 
       <div className="sj-ed-foot">

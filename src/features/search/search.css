@@ -32,3 +32,17 @@
   padding: 0 2px;
   border-radius: 2px;
 }
+.sj-filter-panel {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  align-items: flex-end;
+  padding: 14px;
+  border: var(--sj-border);
+  border-radius: var(--sj-radius-container);
+  background: var(--sj-surface);
+  margin-bottom: 8px;
+}
+.sj-filter-panel .sj-field {
+  min-width: 150px;
+}

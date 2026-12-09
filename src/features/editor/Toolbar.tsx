@@ -11,6 +11,7 @@ export interface ToolbarProps {
   toggleCode: () => void;
   insertHr: () => void;
   insertMedia: (kind: "image" | "audio" | "video", attrs: Record<string, unknown>) => void;
+  insertImage: () => void;
   undo: () => void;
   redo: () => void;
   toggleReading: () => void;
@@ -107,7 +108,7 @@ export function Toolbar(props: ToolbarProps) {
       </Popover>
 
       <Popover label="插入" trigger={<Icon name="plus" size={18} />}>
-        <PopoverItem icon="image" onClick={() => props.insertMedia("image", { src: "", alt: "" })}>
+        <PopoverItem icon="image" onClick={() => props.insertImage()}>
           图片
         </PopoverItem>
         <PopoverItem icon="mic" onClick={() => props.insertMedia("audio", {})}>
