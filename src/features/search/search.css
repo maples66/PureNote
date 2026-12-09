@@ -16,6 +16,14 @@
   color: var(--sj-ink-3);
   font-size: 12px;
 }
+.sj-conflict-tag {
+  margin-left: 8px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--sj-accent-soft);
+  color: var(--sj-accent);
+  font-size: 11px;
+}
 .sj-result-title {
   font-weight: 600;
   color: var(--sj-ink);

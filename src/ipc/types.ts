@@ -96,6 +96,8 @@ export interface SearchHitDTO {
   categoryKey: string;
   title: string | null;
   snippet: string;
+  /** F7：冲突副本标记。 */
+  isConflict: boolean;
 }
 
 /** 搜索筛选（design-spec §5.4）。 */
@@ -118,7 +120,10 @@ export interface MediaAssetDTO {
   sha256: string;
   kind: "image" | "audio" | "video";
   mime: string;
+  /** 存储层绝对路径（不用于 WebView 展示）。 */
   path: string;
+  /** 媒体目录内文件名，供 `convertFileSrc` 生成可播放的 asset URL。 */
+  url: string;
   width: number | null;
   height: number | null;
   bytes: number;
@@ -143,12 +148,93 @@ export interface TimelineEntryDTO {
   snippet: string;
   mediaCount: number;
   coverKind: "video" | "image" | "audio" | null;
+  /** M3：封面媒体主文件绝对路径（据此取缩略图）。 */
+  coverPath?: string | null;
+}
+
+/** 上次备份信息，对应 Rust `LastBackup`（camelCase）。 */
+export interface LastBackupDTO {
+  path: string;
+  snapshotId: string;
+  entries: number;
+  atMs: number;
 }
 
 /** 某天各分类数量。 */
 export interface CategoryCountDTO {
   key: string;
   count: number;
+}
+
+/** 数据导出摘要，对应 Rust `ExportSummary`（camelCase）。 */
+export interface ExportSummaryDTO {
+  categories: number;
+  entries: number;
+  media: number;
+  bytes: number;
+}
+
+/** 导入预览，对应 Rust `ImportPreview`。 */
+export interface ImportPreviewDTO {
+  appVersion: string;
+  exportedAt: number;
+  categories: number;
+  entries: number;
+  media: number;
+  /** 目标库缺失、将被新建的分类数。 */
+  newCategories: number;
+  /** 同日期同分类会冲突的正式日记条数。 */
+  conflictEntries: number;
+  /** 媒体按内容哈希已存在、将被复用的条数。 */
+  duplicateMedia: number;
+}
+
+/** 导入结果，对应 Rust `ImportResult`。 */
+export interface ImportResultDTO {
+  entriesImported: number;
+  entriesSkipped: number;
+  conflictCopies: number;
+  mediaImported: number;
+  mediaReused: number;
+  categoriesCreated: number;
+}
+
+/** 导入冲突处理策略。 */
+export type ImportStrategy = "skip" | "conflict";
+
+/** 加密备份生成摘要，对应 Rust `BackupSummary`。 */
+export interface BackupSummaryDTO {
+  snapshotId: string;
+  entries: number;
+  categories: number;
+  media: number;
+  bytes: number;
+}
+
+/** 加密备份恢复预览，对应 Rust `RestorePreview`。 */
+export interface RestorePreviewDTO {
+  snapshotId: string;
+  appVersion: string;
+  exportedAt: number;
+  categories: number;
+  entries: number;
+  media: number;
+  newCategories: number;
+  conflictEntries: number;
+  duplicateMedia: number;
+}
+
+/** 应用锁状态，对应 Rust `AppLockStatus`。 */
+export interface AppLockStatusDTO {
+  enabled: boolean;
+}
+
+/** 数据目录信息，对应 Rust `DataDirs`。 */
+export interface DataDirsDTO {
+  dataDir: string;
+  dbPath: string;
+  mediaDir: string;
+  snapshotsDir: string;
 }
 
 /** 命令名常量，集中管理避免拼写漂移。 */
@@ -175,13 +261,39 @@ export const COMMANDS = {
   listTrash: "list_trash",
   restoreEntry: "restore_entry",
   pickMediaFile: "pick_media_file",
+  pickMediaFileByKind: "pick_media_file_by_kind",
   importImage: "import_image",
   importImageBytes: "import_image_bytes",
+  importMediaFile: "import_media_file",
   getMedia: "get_media",
   deleteMedia: "delete_media",
   restoreMedia: "restore_media",
   linkMedia: "link_media",
   gcMedia: "gc_media",
+  pickExportPath: "pick_export_path",
+  pickImportPath: "pick_import_path",
+  exportBundle: "export_bundle",
+  previewImportBundle: "preview_import_bundle",
+  importBundle: "import_bundle",
+  exportEntryDocument: "export_entry_document",
+  createBackup: "create_backup",
+  pickRestorePath: "pick_restore_path",
+  previewRestore: "preview_restore",
+  restoreBackup: "restore_backup",
+  appLockStatus: "app_lock_status",
+  appLockSet: "app_lock_set",
+  appLockVerify: "app_lock_verify",
+  appLockDisable: "app_lock_disable",
+  clearData: "clear_data",
+  saveDiagnostics: "save_diagnostics",
+  purgeEntry: "purge_entry",
+  listConflicts: "list_conflicts",
+  listDrafts: "list_drafts",
+  lastBackup: "last_backup",
+  dataDirs: "data_dirs",
+  openDataDir: "open_data_dir",
+  createSnapshot: "create_snapshot",
+  listSnapshots: "list_snapshots",
 } as const;
 
 /** 判断任意值是否为受支持的错误码。 */

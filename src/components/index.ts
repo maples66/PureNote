@@ -27,4 +27,5 @@ export type { DialogProps } from "./Dialog";
 export { default as Popover } from "./Popover";
 export { PopoverItem } from "./Popover";
 export { ToastProvider, useToast } from "./Toast";
+export { default as LockScreen } from "./LockScreen";
 export { useDismiss } from "./useDismiss";

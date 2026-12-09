@@ -10,7 +10,7 @@
   --sj-surface-2: #f1eee7; /* hover、次级区域 */
   --sj-ink: #292722; /* 正文、标题 */
   --sj-ink-2: #6f6a60; /* 日期、辅助文字 */
-  --sj-ink-3: #969084; /* 占位、禁用 */
+  --sj-ink-3: #7c776c; /* 占位、禁用（A1：提升到浅色 ≥4.5:1） */
   --sj-line: #e5e0d6; /* 分隔线、描边 */
   --sj-line-strong: #d4cec2; /* 输入框、强调边界 */
   --sj-accent: #a94e3b; /* 主强调、选中标记（朱砂） */
@@ -74,7 +74,7 @@
   --sj-surface-2: #292a26;
   --sj-ink: #eae6dc;
   --sj-ink-2: #b0aa9e;
-  --sj-ink-3: #817c72;
+  --sj-ink-3: #9a958a;
   --sj-line: #363731;
   --sj-line-strong: #4a4a42;
   --sj-accent: #d17b65;
@@ -94,7 +94,7 @@
     --sj-surface-2: #292a26;
     --sj-ink: #eae6dc;
     --sj-ink-2: #b0aa9e;
-    --sj-ink-3: #817c72;
+    --sj-ink-3: #9a958a;
     --sj-line: #363731;
     --sj-line-strong: #4a4a42;
     --sj-accent: #d17b65;

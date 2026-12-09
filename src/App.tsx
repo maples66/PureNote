@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
-import { AppShell, ToastProvider } from "./components";
+import { AppShell, LockScreen, ToastProvider } from "./components";
 import type { ViewId } from "./components";
 import { CalendarPage, EditorPage, SearchPage, SettingsPage, TimelinePage } from "./features";
-import type { PageProps, ThemeMode } from "./features";
+import type { PageProps, Route, ThemeMode } from "./features";
+import { appLockStatus, isTauri } from "./ipc/client";
 import { applySettings, setSettings, useSettings } from "./settings/store";
 
 const MEDIA = "(prefers-color-scheme: dark)";
@@ -15,7 +16,17 @@ export default function App() {
   const settings = useSettings();
   const themeMode = settings.themeMode;
   const [view, setView] = useState<ViewId>("write");
+  const [route, setRoute] = useState<Route | undefined>(undefined);
   const [effective, setEffective] = useState<"light" | "dark">("light");
+  const [locked, setLocked] = useState(false);
+
+  // 应用锁：启动时查询后端状态，已开启则先锁屏（口令经 Argon2id 校验）。
+  useEffect(() => {
+    if (!isTauri()) return;
+    appLockStatus()
+      .then((s) => setLocked(s.enabled))
+      .catch(() => {});
+  }, []);
 
   // 应用外观设置（字号/行距/字体/纸感）与主题。
   useEffect(() => {
@@ -44,7 +55,12 @@ export default function App() {
 
   const onThemeMode = useCallback((m: ThemeMode) => setSettings({ themeMode: m }), []);
 
-  const pageProps: PageProps = { onNavigate: setView, themeMode, onThemeMode };
+  const navigate = useCallback((v: ViewId, r?: Route) => {
+    setView(v);
+    setRoute(r);
+  }, []);
+
+  const pageProps: PageProps = { onNavigate: navigate, themeMode, onThemeMode, route };
 
   const renderPage = () => {
     switch (view) {
@@ -64,14 +80,18 @@ export default function App() {
 
   return (
     <ToastProvider>
-      <AppShell
-        activeView={view}
-        onNavigate={setView}
-        theme={effective}
-        onToggleTheme={toggleTheme}
-      >
-        {renderPage()}
-      </AppShell>
+      {locked ? (
+        <LockScreen onUnlocked={() => setLocked(false)} />
+      ) : (
+        <AppShell
+          activeView={view}
+          onNavigate={navigate}
+          theme={effective}
+          onToggleTheme={toggleTheme}
+        >
+          {renderPage()}
+        </AppShell>
+      )}
     </ToastProvider>
   );
 }

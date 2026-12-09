@@ -2,8 +2,8 @@ import { Plugin, PluginKey, type EditorState } from "prosemirror-state";
 import { Decoration, DecorationSet } from "prosemirror-view";
 
 /**
- * 空文档占位提示：光标进入编辑区、或已有内容时自动隐藏，避免把提示当正文、
- * 也保证点击后光标顶格（占位不是可编辑文本）。
+ * 空文档占位提示：文档为空（仅一个空段落/标题）时，在正文区显示占位文字；
+ * 一旦有内容即消失。占位是装饰（非可编辑文本），点击后光标顶格、不残留提示字符。
  */
 export const placeholderKey = new PluginKey("purenote-placeholder");
 
@@ -25,19 +25,11 @@ function build(state: EditorState, text: string): DecorationSet {
 }
 
 export function placeholderPlugin(text: string): Plugin {
-  // 用闭包引用 plugin 自身（不能用 this，decorations 调用时 this 非插件）。
-  const plugin: Plugin = new Plugin({
+  return new Plugin({
     key: placeholderKey,
-    state: {
-      init: (_config, state) => build(state, text),
-      apply: (tr, _value, _old, state) => {
-        if (!tr.docChanged && !tr.selectionSet) return _value;
-        return build(state, text);
-      },
-    },
     props: {
-      decorations: (state) => plugin.getState(state) as DecorationSet | undefined,
+      // 直接从 state 计算，避免插件 state 初始化时序导致的偶发不显示（L5）。
+      decorations: (state) => build(state, text),
     },
   });
-  return plugin;
 }

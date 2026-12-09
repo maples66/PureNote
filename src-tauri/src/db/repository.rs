@@ -131,25 +131,29 @@ pub fn delete_category(
         });
     }
     let tx = conn.unchecked_transaction().map_err(db_err)?;
-    let dates: Vec<(String, String)> = {
+    let dates: Vec<(String, String, i64)> = {
         let mut s = tx
-            .prepare("SELECT id, entry_date FROM entries WHERE category_key=?1 AND is_conflict=0")
+            .prepare("SELECT id, entry_date, is_conflict FROM entries WHERE category_key=?1")
             .map_err(db_err)?;
         let rows = s
-            .query_map(params![source_key], |r| Ok((r.get(0)?, r.get(1)?)))
+            .query_map(params![source_key], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
             .map_err(db_err)?;
         rows.collect::<Result<Vec<_>, _>>().map_err(db_err)?
     };
     let now = time::now_ms();
-    for (id, date) in &dates {
-        let collision: i64 = tx
-            .query_row(
-                "SELECT COUNT(*) FROM entries WHERE entry_date=?1 AND category_key=?2 AND is_conflict=0 AND deleted_at IS NULL AND id!=?3",
-                params![date, target_key, id],
-                |r| r.get(0),
-            )
-            .map_err(db_err)?;
-        let is_conflict = if collision > 0 { 1 } else { 0 };
+    for (id, date, was_conflict) in &dates {
+        let is_conflict = if *was_conflict == 1 {
+            1 // 本就是冲突副本：迁移后仍为副本
+        } else {
+            let collision: i64 = tx
+                .query_row(
+                    "SELECT COUNT(*) FROM entries WHERE entry_date=?1 AND category_key=?2 AND is_conflict=0 AND deleted_at IS NULL AND id!=?3",
+                    params![date, target_key, id],
+                    |r| r.get(0),
+                )
+                .map_err(db_err)?;
+            if collision > 0 { 1 } else { 0 }
+        };
         tx.execute(
             "UPDATE entries SET category_key=?2, is_conflict=?3, updated_at=?4 WHERE id=?1",
             params![id, target_key, is_conflict, now],
@@ -260,8 +264,71 @@ pub fn save_entry(
     )
     .map_err(db_err)?;
     index_fts(&tx, &input.id, &hay)?;
+    // P0-4/M2：正文节点引用的 mediaId 同步到 entry_media（新增/删除差量），
+    // 使媒体计数、含媒体筛选、日历标记、时间轴封面生效。悬挂 mediaId 跳过（不破坏 FK）。
+    sync_entry_media(&tx, &input.id, &collect_media_ids(&input.body_json))?;
     tx.commit().map_err(db_err)?;
     get_entry(conn, &input.id)
+}
+
+/// 递归收集正文里 image/audio/video 节点的 mediaId（去重）。
+fn collect_media_ids(body_json: &str) -> Vec<String> {
+    let v: serde_json::Value = match serde_json::from_str(body_json) {
+        Ok(v) => v,
+        Err(_) => return Vec::new(),
+    };
+    let mut out: Vec<String> = Vec::new();
+    walk_media(&v, &mut out);
+    out.sort();
+    out.dedup();
+    out
+}
+
+fn walk_media(node: &serde_json::Value, out: &mut Vec<String>) {
+    if let Some(arr) = node.get("content").and_then(|c| c.as_array()) {
+        for ch in arr {
+            let ty = ch.get("type").and_then(|t| t.as_str()).unwrap_or("");
+            if matches!(ty, "image" | "audio" | "video") {
+                if let Some(id) = ch
+                    .get("attrs")
+                    .and_then(|a| a.get("mediaId"))
+                    .and_then(|m| m.as_str())
+                {
+                    if !id.is_empty() {
+                        out.push(id.to_string());
+                    }
+                }
+            }
+            walk_media(ch, out);
+        }
+    }
+}
+
+/// 差量同步 entry↔media 关联；仅关联真实存在的媒体（避免悬挂引用触发 FK 失败）。
+fn sync_entry_media(conn: &Connection, entry_id: &str, ids: &[String]) -> Result<(), AppError> {
+    if ids.is_empty() {
+        conn.execute("DELETE FROM entry_media WHERE entry_id=?1", params![entry_id])
+            .map_err(db_err)?;
+        return Ok(());
+    }
+    let placeholders = vec!["?"; ids.len()].join(",");
+    let sql = format!("DELETE FROM entry_media WHERE entry_id=? AND media_id NOT IN ({placeholders})");
+    let eid = entry_id.to_string();
+    let mut del = conn.prepare(&sql).map_err(db_err)?;
+    let mut params: Vec<&dyn rusqlite::ToSql> = vec![&eid];
+    for id in ids {
+        params.push(id);
+    }
+    del.execute(rusqlite::params_from_iter(params)).map_err(db_err)?;
+    drop(del);
+    for id in ids {
+        conn.execute(
+            "INSERT OR IGNORE INTO entry_media(entry_id, media_id) SELECT ?1, ?2 WHERE EXISTS(SELECT 1 FROM media_assets WHERE id=?2)",
+            params![entry_id, id],
+        )
+        .map_err(db_err)?;
+    }
+    Ok(())
 }
 
 fn index_fts(conn: &Connection, entry_id: &str, hay: &str) -> Result<(), AppError> {
@@ -302,13 +369,35 @@ pub fn list_trash(conn: &Connection) -> Result<Vec<Entry>, AppError> {
     rows.collect::<Result<Vec<_>, _>>().map_err(db_err)
 }
 
+/// F10：清空所有数据 —— 单事务把全部未删除条目移入回收站（软删除，30 天可恢复），并清 FTS。
+/// 返回移入回收站的条目数。不物理删除、不碰媒体（媒体随条目撤销窗口由 GC 处理）。
+pub fn soft_delete_all(conn: &Connection) -> Result<u64, AppError> {
+    let tx = conn.unchecked_transaction().map_err(db_err)?;
+    let now = time::now_ms();
+    let n = tx
+        .execute(
+            "UPDATE entries SET deleted_at=?1, updated_at=?1 WHERE deleted_at IS NULL",
+            params![now],
+        )
+        .map_err(db_err)?;
+    tx.execute(
+        "DELETE FROM entries_fts WHERE entry_id IN (SELECT id FROM entries WHERE deleted_at IS NOT NULL)",
+        [],
+    )
+    .map_err(db_err)?;
+    tx.commit().map_err(db_err)?;
+    Ok(n as u64)
+}
+
 /// 从回收站恢复：若目标同日同分类已有正式日记，则恢复件降级为冲突副本。
+/// F20：恢复后在事务内重建该条目的 FTS 索引（此前恢复/导入不重建导致搜索漏项）。
 pub fn restore_entry(conn: &Connection, id: &str) -> Result<Entry, AppError> {
     let e = get_entry(conn, id)?;
     if e.deleted_at.is_none() {
         return Err(AppError::Validation("该日记未被删除"));
     }
-    let collision: i64 = conn
+    let tx = conn.unchecked_transaction().map_err(db_err)?;
+    let collision: i64 = tx
         .query_row(
             "SELECT COUNT(*) FROM entries WHERE entry_date=?1 AND category_key=?2 AND is_conflict=0 AND deleted_at IS NULL AND id!=?3",
             params![e.entry_date, e.category_key, id],
@@ -316,12 +405,68 @@ pub fn restore_entry(conn: &Connection, id: &str) -> Result<Entry, AppError> {
         )
         .map_err(db_err)?;
     let is_conflict = if collision > 0 { 1 } else { 0 };
-    conn.execute(
+    tx.execute(
         "UPDATE entries SET deleted_at=NULL, is_conflict=?2, updated_at=?3 WHERE id=?1",
         params![id, is_conflict, time::now_ms()],
     )
     .map_err(db_err)?;
+    index_fts(
+        &tx,
+        id,
+        &tx.query_row("SELECT search_text FROM entries WHERE id=?1", params![id], |r| r.get::<_, String>(0))
+            .map_err(db_err)?,
+    )?;
+    tx.commit().map_err(db_err)?;
     get_entry(conn, id)
+}
+
+/// F12：彻底删除回收站条目（物理删行 + 关联 + 修订），仅对已软删除条目生效。
+/// 媒体文件不在此处物理删（交由 §5.6 的 GC 撤销窗口统一处理）。
+pub fn purge_entry(conn: &Connection, id: &str) -> Result<(), AppError> {
+    let tx = conn.unchecked_transaction().map_err(db_err)?;
+    let deleted: i64 = tx
+        .query_row(
+            "SELECT COALESCE(deleted_at IS NOT NULL, 0) FROM entries WHERE id=?1",
+            params![id],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(db_err)?
+        .unwrap_or(0);
+    if deleted == 0 {
+        return Err(AppError::Validation("仅回收站中的条目可彻底删除"));
+    }
+    tx.execute("DELETE FROM entry_media WHERE entry_id=?1", params![id])
+        .map_err(db_err)?;
+    tx.execute("DELETE FROM revisions WHERE entry_id=?1", params![id])
+        .map_err(db_err)?;
+    tx.execute("DELETE FROM entries_fts WHERE entry_id=?1", params![id])
+        .map_err(db_err)?;
+    tx.execute("DELETE FROM entries WHERE id=?1", params![id])
+        .map_err(db_err)?;
+    tx.commit().map_err(db_err)
+}
+
+/// F7：列出冲突副本（is_conflict=1 且未删除），供专门入口查看/合并/删除。
+pub fn list_conflicts(conn: &Connection) -> Result<Vec<Entry>, AppError> {
+    let mut stmt = conn
+        .prepare(&format!(
+            "SELECT {ENTRY_COLS} FROM entries WHERE is_conflict=1 AND deleted_at IS NULL ORDER BY entry_date DESC, updated_at DESC"
+        ))
+        .map_err(db_err)?;
+    let rows = stmt.query_map([], map_entry).map_err(db_err)?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(db_err)
+}
+
+/// F8：草稿键列表（`date:category`），供启动时检测未保存草稿并主动提示恢复。
+pub fn draft_keys(conn: &Connection) -> Result<Vec<String>, AppError> {
+    let mut stmt = conn
+        .prepare("SELECT draft_key FROM drafts ORDER BY saved_at DESC")
+        .map_err(db_err)?;
+    let rows = stmt
+        .query_map([], |r| r.get::<_, String>(0))
+        .map_err(db_err)?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(db_err)
 }
 
 pub fn list_entries_by_category(
@@ -389,7 +534,18 @@ fn escape_like(s: &str) -> String {
 }
 
 /// 生成带 `<mark>` 高亮的摘要片段（围绕首个命中，大小写不敏感）。
+/// S2：原文一律 HTML 转义，只有 `<mark>` 标签是可信的，杜绝正文里的标签/事件注入。
 fn build_snippet(hay: &str, query: &str) -> String {
+    fn esc(c: char, out: &mut String) {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            _ => out.push(c),
+        }
+    }
     let lower_hay = hay.to_lowercase();
     let lower_q = query.to_lowercase();
     match lower_hay.find(&lower_q) {
@@ -408,12 +564,12 @@ fn build_snippet(hay: &str, query: &str) -> String {
                     if i == hit_char {
                         res.push_str("<mark>");
                     }
-                    res.push(*c);
+                    esc(*c, &mut res);
                     if i + 1 == hit_char + query.chars().count() {
                         res.push_str("</mark>");
                     }
                 } else {
-                    res.push(*c);
+                    esc(*c, &mut res);
                 }
             }
             if end < chars.len() {
@@ -421,7 +577,13 @@ fn build_snippet(hay: &str, query: &str) -> String {
             }
             res
         }
-        None => hay.chars().take(60).collect::<String>(),
+        None => {
+            let mut res = String::new();
+            for c in hay.chars().take(60) {
+                esc(c, &mut res);
+            }
+            res
+        }
     }
 }
 
@@ -478,8 +640,7 @@ pub fn search_page(
     if q.chars().count() >= 3 {
         let fts_q = format!("\"{}\"", q.replace('"', "\"\""));
         let sql = format!(
-            "SELECT e.id, e.entry_date, e.category_key, e.title,
-                    snippet(entries_fts, 1, '<mark>', '</mark>', '…', 12)
+            "SELECT e.id, e.entry_date, e.category_key, e.title, e.search_text, e.is_conflict
              FROM entries_fts JOIN entries e ON e.id = entries_fts.entry_id
              WHERE entries_fts MATCH ?1 AND {where_sql}
              ORDER BY rank LIMIT {limit_ph} OFFSET {offset_ph}"
@@ -493,12 +654,14 @@ pub fn search_page(
         let mut stmt = conn.prepare(&sql).map_err(db_err)?;
         let hits = stmt
             .query_map(rusqlite::params_from_iter(params), |r| {
+                let hay: String = r.get(4)?;
                 Ok(SearchHit {
                     entry_id: r.get(0)?,
                     entry_date: r.get(1)?,
                     category_key: r.get(2)?,
                     title: r.get(3)?,
-                    snippet: r.get(4)?,
+                    snippet: build_snippet(&hay, q),
+                    is_conflict: r.get::<_, i64>(5)? != 0,
                 })
             })
             .map_err(db_err)?
@@ -515,7 +678,7 @@ pub fn search_page(
     // LIKE 回退（含两字中文与筛选）
     let pattern = format!("%{}%", escape_like(q));
     let sql = format!(
-        "SELECT e.id, e.entry_date, e.category_key, e.title, e.search_text
+        "SELECT e.id, e.entry_date, e.category_key, e.title, e.search_text, e.is_conflict
          FROM entries e
          WHERE (e.search_text LIKE ?1 ESCAPE '\\' OR e.title LIKE ?1 ESCAPE '\\') AND {where_sql}
          ORDER BY e.entry_date DESC LIMIT {limit_ph} OFFSET {offset_ph}"
@@ -536,6 +699,7 @@ pub fn search_page(
                 category_key: r.get(2)?,
                 title: r.get(3)?,
                 snippet: build_snippet(&hay, q),
+                is_conflict: r.get::<_, i64>(5)? != 0,
             })
         })
         .map_err(db_err)?
@@ -623,7 +787,12 @@ pub fn timeline_page(
                       WHERE em.entry_id = e.id
                       GROUP BY ma.kind
                       ORDER BY CASE ma.kind WHEN 'video' THEN 0 WHEN 'image' THEN 1 ELSE 2 END
-                      LIMIT 1) AS cover
+                      LIMIT 1) AS cover,
+                    (SELECT ma.path FROM entry_media em JOIN media_assets ma ON ma.id = em.media_id
+                      WHERE em.entry_id = e.id
+                      GROUP BY ma.kind
+                      ORDER BY CASE ma.kind WHEN 'video' THEN 0 WHEN 'image' THEN 1 ELSE 2 END
+                      LIMIT 1) AS cover_path
              FROM entries e JOIN categories c ON c.key = e.category_key
              WHERE e.deleted_at IS NULL AND e.is_conflict = 0
                AND (?1 IS NULL OR e.entry_date < ?1)
@@ -644,6 +813,7 @@ pub fn timeline_page(
                 snippet: hay.chars().take(120).collect(),
                 media_count: r.get(7)?,
                 cover_kind: r.get(8)?,
+                cover_path: r.get(9)?,
             })
         })
         .map_err(db_err)?;
@@ -785,6 +955,74 @@ mod tests {
     }
 
     #[test]
+    fn save_syncs_entry_media_from_body() {
+        let c = fresh();
+        let e = entry_get_or_create(&c, "2026-12-09", "life").unwrap();
+        c.execute(
+            "INSERT INTO media_assets(id,sha256,kind,path,created_at) VALUES('m1','aa','image','p',0)",
+            [],
+        )
+        .unwrap();
+        let body = "{\"type\":\"doc\",\"content\":[{\"type\":\"image\",\"attrs\":{\"mediaId\":\"m1\"}}]}";
+        save_entry(
+            &c,
+            &SaveEntryInput {
+                id: e.id.clone(),
+                title: None,
+                body_json: body.into(),
+                plain_text: "图".into(),
+                expected_revision: None,
+            },
+        )
+        .unwrap();
+        let n: i64 = c
+            .query_row("SELECT COUNT(*) FROM entry_media WHERE entry_id=?1", params![e.id], |r| r.get(0))
+            .unwrap();
+        assert_eq!(n, 1, "正文图片应写入 entry_media");
+        // 移除图片节点 → 关联应被清除
+        save_entry(
+            &c,
+            &SaveEntryInput {
+                id: e.id.clone(),
+                title: None,
+                body_json: "{\"type\":\"doc\"}".into(),
+                plain_text: "".into(),
+                expected_revision: None,
+            },
+        )
+        .unwrap();
+        let n2: i64 = c
+            .query_row("SELECT COUNT(*) FROM entry_media WHERE entry_id=?1", params![e.id], |r| r.get(0))
+            .unwrap();
+        assert_eq!(n2, 0, "删除图片节点应清除关联");
+    }
+
+    #[test]
+    fn search_snippet_escapes_html() {
+        let c = fresh();
+        let e = entry_get_or_create(&c, "2026-12-05", "life").unwrap();
+        save_entry(
+            &c,
+            &SaveEntryInput {
+                id: e.id.clone(),
+                title: None,
+                body_json: "{}".into(),
+                plain_text: "前<img src=x onerror=alert(1)>关键词后".into(),
+                expected_revision: None,
+            },
+        )
+        .unwrap();
+        let hits = hits_of(&c, "关键词");
+        let snip = &hits[0].snippet;
+        assert!(snip.contains("<mark>关键词</mark>"), "{snip}");
+        assert!(!snip.contains("<img"), "不得回显原始标签: {snip}");
+        assert!(!snip.contains("<script"), "{snip}");
+        // 用户内容里的 < > 必须被转义，唯一可信标签是我们插入的 <mark>。
+        let without_mark = snip.replace("<mark>", "").replace("</mark>", "");
+        assert!(!without_mark.contains('<') && !without_mark.contains('>'), "残留未转义尖括号: {snip}");
+    }
+
+    #[test]
     fn fts_search_matches_multi_char_and_excludes_deleted() {
         let c = fresh();
         let e = entry_get_or_create(&c, "2026-12-09", "life").unwrap();
@@ -804,6 +1042,47 @@ mod tests {
         assert!(hits.iter().any(|h| h.entry_id == e.id));
         soft_delete(&c, &e.id).unwrap();
         assert!(hits_of(&c, "同步机").is_empty());
+    }
+
+    #[test]
+    fn list_conflicts_and_draft_keys() {
+        let c = fresh();
+        let a = entry_get_or_create(&c, "2026-08-01", "life").unwrap();
+        append_conflict_copy(&c, "2026-08-01", "life").unwrap();
+        let conflicts = list_conflicts(&c).unwrap();
+        assert_eq!(conflicts.len(), 1);
+        assert!(conflicts[0].is_conflict);
+        assert_ne!(conflicts[0].id, a.id);
+
+        save_draft(&c, "2026-08-01:life", "{\"d\":1}", Some(1)).unwrap();
+        save_draft(&c, "2026-08-02:work", "{\"d\":2}", Some(1)).unwrap();
+        let keys = draft_keys(&c).unwrap();
+        assert_eq!(keys.len(), 2);
+        assert!(keys.iter().any(|k| k == "2026-08-01:life"));
+    }
+
+    #[test]
+    fn soft_delete_all_moves_entries_to_trash() {
+        let c = fresh();
+        for (d, cat) in [("2026-07-01", "life"), ("2026-07-02", "work"), ("2026-07-03", "life")] {
+            let e = entry_get_or_create(&c, d, cat).unwrap();
+            save_entry(
+                &c,
+                &SaveEntryInput {
+                    id: e.id,
+                    title: None,
+                    body_json: "{}".into(),
+                    plain_text: "内容".into(),
+                    expected_revision: None,
+                },
+            )
+            .unwrap();
+        }
+        let moved = soft_delete_all(&c).unwrap();
+        assert_eq!(moved, 3);
+        assert_eq!(list_trash(&c).unwrap().len(), 3);
+        // 再清一次没有新增（幂等）
+        assert_eq!(soft_delete_all(&c).unwrap(), 0);
     }
 
     #[test]

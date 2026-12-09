@@ -25,7 +25,10 @@ pub struct MediaAsset {
     pub sha256: String,
     pub kind: String,
     pub mime: String,
+    /// 绝对路径（存储层）。不暴露给 WebView（会泄露应用数据目录）。
     pub path: String,
+    /// 供前端 `convertFileSrc` 使用的媒体目录内文件名（相对、可安全用于 asset 协议）。
+    pub url: String,
     pub width: Option<i64>,
     pub height: Option<i64>,
     pub bytes: i64,
@@ -203,12 +206,19 @@ pub fn process_image(bytes: &[u8]) -> Result<ProcessedImage, AppError> {
 }
 
 fn row_to_asset(r: &rusqlite::Row) -> rusqlite::Result<MediaAsset> {
+    let path: String = r.get("path")?;
+    let url = Path::new(&path)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_string();
     Ok(MediaAsset {
         id: r.get("id")?,
         sha256: r.get("sha256")?,
         kind: r.get("kind")?,
         mime: r.get("mime")?,
-        path: r.get("path")?,
+        path,
+        url,
         width: r.get("width")?,
         height: r.get("height")?,
         bytes: r.get("bytes")?,
@@ -265,6 +275,50 @@ pub fn import_image(conn: &Connection, dir: &Path, bytes: &[u8]) -> Result<Media
         // 回滚：删除本次新建的文件，避免孤儿
         for p in &created {
             let _ = fs::remove_file(p);
+        }
+        return Err(AppError::Internal(format!("insert asset: {e}")));
+    }
+    get_asset(conn, &id)
+}
+
+/// 导入音频/视频：按原样内容寻址存储（不转码），同 sha 去重；`ext` 为已净化的扩展名。
+/// 图片走 `import_image`（含方向/EXIF/缩放）。此处不做录音/波形/poster（真机/平台能力）。
+pub fn import_media(
+    conn: &Connection,
+    dir: &Path,
+    bytes: &[u8],
+    kind: &str,
+    ext: &str,
+    mime: &str,
+) -> Result<MediaAsset, AppError> {
+    if !matches!(kind, "audio" | "video") {
+        return Err(AppError::Validation("不支持的媒体类型"));
+    }
+    let (sha, path, created) = store_bytes_new(dir, bytes, ext)?;
+    if let Ok(existing) = conn.query_row(
+        &format!("SELECT {ASSET_COLS} FROM media_assets WHERE sha256=?1"),
+        params![sha],
+        row_to_asset,
+    ) {
+        return Ok(existing);
+    }
+    let id = uuid::Uuid::new_v4().simple().to_string();
+    let res = conn.execute(
+        "INSERT INTO media_assets(id,sha256,kind,mime,path,width,height,bytes,in_backup,created_at)
+         VALUES (?1,?2,?3,?4,?5,NULL,NULL,?6,0,?7)",
+        params![
+            id,
+            sha,
+            kind,
+            mime,
+            path.to_string_lossy(),
+            bytes.len() as i64,
+            time::now_ms()
+        ],
+    );
+    if let Err(e) = res {
+        if created {
+            let _ = fs::remove_file(&path);
         }
         return Err(AppError::Internal(format!("insert asset: {e}")));
     }
@@ -456,10 +510,36 @@ mod tests {
         let a2 = import_image(&c, &dir, &img).unwrap();
         assert_eq!(a1.id, a2.id);
         assert_eq!(a1.width, Some(640));
+        // url 为媒体目录内文件名（供前端 asset 协议），不含绝对路径。
+        assert!(a1.url.ends_with(".webp"));
+        assert!(!a1.url.contains('/') && !a1.url.contains('\\'));
         let count: i64 = c
             .query_row("SELECT COUNT(*) FROM media_assets", [], |r| r.get(0))
             .unwrap();
         assert_eq!(count, 1);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn import_media_stores_audio_video_and_dedupes() {
+        let c = conn();
+        let dir = std::env::temp_dir().join(format!("purenote-av-{}", std::process::id()));
+        let bytes = b"fake-mp4-bytes-1234".to_vec();
+        let a1 = import_media(&c, &dir, &bytes, "video", "mp4", "video/mp4").unwrap();
+        assert_eq!(a1.kind, "video");
+        assert_eq!(a1.width, None);
+        assert_eq!(a1.bytes as usize, bytes.len());
+        assert!(a1.url.ends_with(".mp4"));
+        assert!(PathBuf::from(&a1.path).exists());
+        // 同内容再导入：按 sha 复用，不新增行、不重复落盘。
+        let a2 = import_media(&c, &dir, &bytes, "video", "mp4", "video/mp4").unwrap();
+        assert_eq!(a1.id, a2.id);
+        let count: i64 = c
+            .query_row("SELECT COUNT(*) FROM media_assets", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(count, 1);
+        // 非法类型拒绝。
+        assert!(import_media(&c, &dir, &bytes, "image", "png", "image/png").is_err());
         let _ = fs::remove_dir_all(&dir);
     }
 

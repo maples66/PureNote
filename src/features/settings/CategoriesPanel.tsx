@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
-import { Button, Icon, TextInput, useToast } from "../../components";
+import { Button, Dialog, Icon, TextInput, useToast } from "../../components";
 import { addCategory, deleteCategory, isTauri, listCategories } from "../../ipc/client";
 import type { CategoryDTO } from "../../ipc/types";
 import { CATEGORIES } from "../types";
+import { refreshCategories } from "../useCategories";
 
 /** 分类管理：内置 + 自定义；删除时迁移到目标分类（后端 §5.5 含冲突副本）。 */
 export default function CategoriesPanel() {
@@ -20,11 +21,15 @@ export default function CategoriesPanel() {
   );
   const [label, setLabel] = useState("");
   const [busy, setBusy] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<CategoryDTO | null>(null);
 
   const refresh = useCallback(() => {
     if (!available) return;
     listCategories()
-      .then(setCats)
+      .then((list) => {
+        setCats(list);
+        refreshCategories(); // 同步共享缓存，写作/时间轴/搜索即时可见新分类
+      })
       .catch(() => toast("读取分类失败", "error"));
   }, [available, toast]);
 
@@ -67,7 +72,7 @@ export default function CategoriesPanel() {
             <Icon name={c.icon} size={18} />
             <span className="sj-cat-name">{c.label}</span>
             {!c.isSystem && available && (
-              <button type="button" className="sj-cat-del" onClick={() => onDelete(c.key)}>
+              <button type="button" className="sj-cat-del" onClick={() => setPendingDelete(c)}>
                 删除
               </button>
             )}
@@ -87,6 +92,27 @@ export default function CategoriesPanel() {
         </Button>
       </div>
       {!available && <p className="sj-note">分类的增删需在桌面/移动端应用内操作。</p>}
+
+      <Dialog
+        open={!!pendingDelete}
+        onClose={() => setPendingDelete(null)}
+        title={`删除分类「${pendingDelete?.label ?? ""}」？`}
+        description="该分类下的日记（含冲突副本）会迁移到「生活」；若某天「生活」已有日记，迁移来的会保留为可见的冲突副本。此操作不可撤销。"
+        footer={
+          <>
+            <Button onClick={() => setPendingDelete(null)}>取消</Button>
+            <Button
+              variant="destructive"
+              onClick={() => {
+                if (pendingDelete) onDelete(pendingDelete.key);
+                setPendingDelete(null);
+              }}
+            >
+              删除并迁移
+            </Button>
+          </>
+        }
+      />
     </div>
   );
 }

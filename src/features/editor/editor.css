@@ -33,15 +33,19 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   position: relative;
+  display: flex;
 }
 .sj-pm-host {
   outline: none;
+  flex: 1;
+  min-width: 0;
 }
 .sj-pm {
   font-size: var(--sj-font-size-body, 17px);
   line-height: var(--sj-line-height, 1.85);
   color: var(--sj-ink);
-  min-height: 200px;
+  min-height: 100%;
+  box-sizing: border-box;
   font-family: var(--sj-font-body, var(--sj-font-ui));
   border: 1px solid var(--sj-line);
   border-radius: var(--sj-radius-container);
@@ -192,16 +196,16 @@
   min-height: 200px;
 }
 
-/* 工具栏 */
+/* 工具栏（L4：固定在正文列底部，轻工具条） */
 .sj-ed-toolbar {
   flex: 0 0 auto;
   display: flex;
   align-items: center;
   gap: 3px;
   flex-wrap: wrap;
-  border-bottom: var(--sj-border);
-  margin-bottom: 12px;
-  padding: 6px 0 12px;
+  border-top: var(--sj-border);
+  margin-top: 4px;
+  padding: 10px 0 2px;
 }
 .sj-reading-bar {
   display: flex;
@@ -241,6 +245,19 @@
   .sj-tool-lbl {
     display: none;
   }
+  /* A4：移动端触控目标 ≥44×44 */
+  .sj-tool-btn {
+    height: 44px;
+    min-width: 44px;
+  }
+  .sj-ed-toolbar {
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    scrollbar-width: none;
+  }
+  .sj-ed-toolbar::-webkit-scrollbar {
+    display: none;
+  }
 }
 
 .sj-ed-foot {
@@ -261,4 +278,77 @@
 }
 .sj-save--saved {
   color: var(--sj-success);
+}
+
+/* 音视频 NodeView（§5.6）：真实 <audio>/<video controls>，块级、限宽，选中态描边 */
+.sj-media {
+  display: block;
+  margin: 12px 0;
+  padding: 8px;
+  border: var(--sj-border);
+  border-radius: var(--sj-radius-container);
+}
+.sj-media--selected {
+  outline: 2px solid var(--sj-accent, currentColor);
+  outline-offset: 2px;
+}
+.sj-media audio {
+  width: 100%;
+  display: block;
+}
+.sj-media video {
+  width: 100%;
+  max-height: 460px;
+  display: block;
+  border-radius: var(--sj-radius-container);
+  background: #000;
+}
+.sj-media__empty {
+  color: var(--sj-ink-3);
+  font-size: 13px;
+}
+
+/* F13 文字颜色色板（更多格式菜单内） */
+.sj-color-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+}
+.sj-color-swatch {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1px solid var(--sj-line-strong);
+}
+.sj-color-swatch:hover {
+  transform: scale(1.1);
+}
+
+/* F13 选区气泡内联链接输入 */
+.sj-bubble-link {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.sj-bubble-link__input {
+  width: 160px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--sj-line-strong);
+  background: var(--sj-surface);
+  color: var(--sj-ink);
+  font-size: 13px;
+}
+.sj-bubble-link button {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  color: var(--sj-surface);
+}
+.sj-bubble-link button:hover {
+  background: rgba(255, 255, 255, 0.14);
 }

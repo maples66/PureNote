@@ -9,13 +9,18 @@ export interface ToolbarProps {
   toggleBlockquote: () => void;
   toggleList: (ordered: boolean) => void;
   toggleCode: () => void;
+  clearMarks: () => void;
+  toggleColor: (color: string) => void;
   insertHr: () => void;
-  insertMedia: (kind: "image" | "audio" | "video", attrs: Record<string, unknown>) => void;
   insertImage: () => void;
+  insertAudio: () => void;
+  insertVideo: () => void;
   undo: () => void;
   redo: () => void;
   toggleReading: () => void;
 }
+
+const COLORS = ["#a94e3b", "#2f7d5b", "#2b6cb0", "#b7791f", "#6f6a60"];
 
 /** 编辑工具栏分层：一级常用、二级更多、插入独立（design-spec §5.1 / 实施计划 §5.4）。 */
 export function Toolbar(props: ToolbarProps) {
@@ -47,13 +52,14 @@ export function Toolbar(props: ToolbarProps) {
       aria-label="编辑工具栏"
       onMouseDown={(e) => e.preventDefault()}
     >
-      <IconButton icon="chevron-left" label="撤销" onClick={props.undo} />
-      <IconButton icon="chevron-right" label="重做" onClick={props.redo} />
+      <IconButton icon="chevron-left" label="撤销" onClick={props.undo} disabled={!snap.canUndo} />
+      <IconButton icon="chevron-right" label="重做" onClick={props.redo} disabled={!snap.canRedo} />
       <Divider vertical />
       <button
         type="button"
         className={`sj-tool-btn${markActive("strong") ? " active" : ""}`}
         aria-label="加粗"
+        aria-pressed={markActive("strong")}
         title="加粗 (Ctrl/⌘+B)"
         onClick={() => props.toggleMark("strong")}
       >
@@ -63,6 +69,7 @@ export function Toolbar(props: ToolbarProps) {
         type="button"
         className={`sj-tool-btn${markActive("em") ? " active" : ""}`}
         aria-label="斜体"
+        aria-pressed={markActive("em")}
         title="斜体 (Ctrl/⌘+I)"
         onClick={() => props.toggleMark("em")}
       >
@@ -72,6 +79,7 @@ export function Toolbar(props: ToolbarProps) {
         type="button"
         className={`sj-tool-btn${markActive("underline") ? " active" : ""}`}
         aria-label="下划线"
+        aria-pressed={markActive("underline")}
         title="下划线 (Ctrl/⌘+U)"
         onClick={() => props.toggleMark("underline")}
       >
@@ -81,6 +89,7 @@ export function Toolbar(props: ToolbarProps) {
         type="button"
         className={`sj-tool-btn${headingLevel === "heading" ? " active" : ""}`}
         aria-label="标题或段落"
+        aria-pressed={headingLevel === "heading"}
         title={headingLevel === "heading" ? "转为正文" : "标题"}
         onClick={() => (headingLevel === "heading" ? props.setParagraph() : props.setHeading(2))}
       >
@@ -90,6 +99,7 @@ export function Toolbar(props: ToolbarProps) {
         type="button"
         className={`sj-tool-btn${snap.blockType === "bullet_list" ? " active" : ""}`}
         aria-label="无序列表"
+        aria-pressed={snap.blockType === "bullet_list"}
         onClick={() => props.toggleList(false)}
       >
         <Icon name="list" size={18} />
@@ -98,6 +108,7 @@ export function Toolbar(props: ToolbarProps) {
       <Divider vertical />
 
       <Popover label="更多格式" trigger={<Icon name="more-horizontal" size={18} />}>
+        <PopoverItem onClick={() => props.toggleList(true)}>有序列表</PopoverItem>
         <PopoverItem onClick={() => props.toggleMark("strike")}>删除线</PopoverItem>
         <PopoverItem onClick={() => props.toggleMark("highlight")}>高亮</PopoverItem>
         <PopoverItem onClick={() => props.toggleBlockquote()}>引用</PopoverItem>
@@ -105,16 +116,30 @@ export function Toolbar(props: ToolbarProps) {
         <PopoverItem onClick={() => props.setHeading(1)}>大标题</PopoverItem>
         <PopoverItem onClick={() => props.setHeading(3)}>小标题</PopoverItem>
         <PopoverItem onClick={() => props.setParagraph()}>正文</PopoverItem>
+        <PopoverItem onClick={() => props.clearMarks()}>清除格式</PopoverItem>
+        <div className="sj-color-row" role="group" aria-label="文字颜色">
+          {COLORS.map((c) => (
+            <button
+              key={c}
+              type="button"
+              className="sj-color-swatch"
+              style={{ background: c }}
+              aria-label={`文字颜色 ${c}`}
+              title={`文字颜色 ${c}`}
+              onClick={() => props.toggleColor(c)}
+            />
+          ))}
+        </div>
       </Popover>
 
       <Popover label="插入" trigger={<Icon name="plus" size={18} />}>
         <PopoverItem icon="image" onClick={() => props.insertImage()}>
           图片
         </PopoverItem>
-        <PopoverItem icon="mic" onClick={() => props.insertMedia("audio", {})}>
+        <PopoverItem icon="mic" onClick={() => props.insertAudio()}>
           音频
         </PopoverItem>
-        <PopoverItem icon="video" onClick={() => props.insertMedia("video", {})}>
+        <PopoverItem icon="video" onClick={() => props.insertVideo()}>
           视频
         </PopoverItem>
         <PopoverItem icon="quote" onClick={() => props.toggleBlockquote()}>
@@ -124,7 +149,13 @@ export function Toolbar(props: ToolbarProps) {
       </Popover>
 
       <span className="sj-toolbar-spacer" />
-      <button type="button" className="sj-tool-btn" onClick={props.toggleReading}>
+      <button
+        type="button"
+        className="sj-tool-btn"
+        aria-label="阅读模式"
+        aria-pressed={snap.reading}
+        onClick={props.toggleReading}
+      >
         <Icon name="book-open" size={18} />
         <span className="sj-tool-lbl">阅读</span>
       </button>

@@ -12,6 +12,10 @@ mod error;
 mod logging;
 mod media;
 mod time;
+mod transfer;
+mod backup;
+mod applock;
+mod netaudit;
 
 use tauri::Manager;
 use tracing_subscriber::layer::SubscriberExt;
@@ -41,12 +45,16 @@ pub fn run() {
             let data_dir = app.path().app_data_dir()?;
             let db = Db::open(&data_dir.join("purenote.db"))?;
             app.manage(db);
+            // S6：清理上次恢复可能遗留的明文 staging 文件。
+            let _ = backup::cleanup_staging(&data_dir.join("staging"));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             commands::ping,
             commands::demo_not_found,
             commands::pick_media_file,
+            commands::pick_media_file_by_kind,
+            commands::import_media_file,
             commands::get_today_entry,
             commands::get_or_create_entry,
             commands::get_entry_by_date,
@@ -76,7 +84,29 @@ pub fn run() {
             commands::restore_media,
             commands::link_media,
             commands::gc_media,
-            diagnostics::collect_diagnostics
+            commands::pick_export_path,
+            commands::pick_import_path,
+            commands::export_bundle,
+            commands::preview_import_bundle,
+            commands::import_bundle,
+            commands::export_entry_document,
+            commands::create_backup,
+            commands::pick_restore_path,
+            commands::preview_restore,
+            commands::restore_backup,
+            commands::data_dirs,
+            commands::open_data_dir,
+            commands::app_lock_status,
+            commands::app_lock_set,
+            commands::app_lock_verify,
+            commands::app_lock_disable,
+            commands::clear_data,
+            commands::purge_entry,
+            commands::list_conflicts,
+            commands::list_drafts,
+            commands::last_backup,
+            diagnostics::collect_diagnostics,
+            diagnostics::save_diagnostics
         ])
         .run(tauri::generate_context!())
         .expect("error while running purenote application");

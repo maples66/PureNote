@@ -68,6 +68,7 @@ export default function AppShell({
               type="button"
               className={item.id === activeView ? "sj-nav-item active" : "sj-nav-item"}
               aria-label={item.label}
+              title={item.label}
               aria-current={item.id === activeView ? "page" : undefined}
               onClick={() => onNavigate(item.id)}
             >
@@ -107,11 +108,9 @@ export default function AppShell({
               className="sj-icon-btn"
               onClick={onToggleTheme}
               aria-label={theme === "dark" ? "切换到浅色" : "切换到深色"}
+              title={theme === "dark" ? "切换到浅色" : "切换到深色"}
             >
               <Icon name={theme === "dark" ? "sun" : "moon"} size={20} />
-            </button>
-            <button type="button" className="sj-icon-btn" aria-label="更多操作">
-              <Icon name="more-horizontal" size={20} />
             </button>
           </div>
         </header>
@@ -128,6 +127,7 @@ export default function AppShell({
             type="button"
             className={item.id === activeView ? "active" : ""}
             aria-label={item.label}
+            title={item.label}
             aria-current={item.id === activeView ? "page" : undefined}
             onClick={() => onNavigate(item.id)}
           >

@@ -4,7 +4,10 @@
 //! 前端拿到 JSON 后触发本地下载；文件命名不含用户内容。
 
 use serde::Serialize;
+use tauri::AppHandle;
+use tauri_plugin_dialog::{DialogExt, FilePath};
 
+use crate::error::AppError;
 use crate::logging;
 
 /// 隐私与能力开关快照（仅布尔，不含目标地址等敏感值）。
@@ -67,6 +70,41 @@ pub fn collect_diagnostics() -> Result<DiagnosticsBundle, crate::error::AppError
 fn rustc_version_note() -> &'static str {
     // 不嵌入完整工具链路径，避免泄露本地用户名。
     "stable"
+}
+
+/// F11：把诊断包真正落盘 —— 弹「另存为」→ 写入 JSON → 返回真实路径（取消返回 null）。
+/// 内容仍走白名单 + `logging::redact`，绝不含正文/口令/密钥。
+#[tauri::command]
+pub fn save_diagnostics(app: AppHandle) -> Result<Option<String>, AppError> {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|e| AppError::Internal(format!("clock error: {e}")))?
+        .as_millis() as i64;
+    let note = format!(
+        "rust {} / os {} / arch {}",
+        rustc_version_note(),
+        std::env::consts::OS,
+        std::env::consts::ARCH
+    );
+    let bundle = base_bundle(now, &note);
+    let default = format!("purenote-diagnostics-{}-{}.json", bundle.platform, now);
+    let chosen = app
+        .dialog()
+        .file()
+        .set_file_name(&default)
+        .add_filter("JSON", &["json"])
+        .blocking_save_file();
+    let Some(fp) = chosen else {
+        return Ok(None);
+    };
+    let path = match fp {
+        FilePath::Path(p) => p,
+        FilePath::Url(u) => u.to_file_path().map_err(|_| AppError::Validation("无效保存路径"))?,
+    };
+    let json = serde_json::to_vec_pretty(&bundle)
+        .map_err(|e| AppError::Internal(format!("encode: {e}")))?;
+    std::fs::write(&path, json).map_err(|e| AppError::Internal(format!("write: {e}")))?;
+    Ok(Some(path.display().to_string()))
 }
 
 #[cfg(test)]

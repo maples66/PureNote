@@ -31,3 +31,15 @@ blob-report/
 e2e/shots/
 .eslintcache
 
+# 本地构建缓存（跨设备各自生成，不提交）
+*.tsbuildinfo
+.vite/
+
+# 本地环境变量 / 私有配置（示例文件 *.example 仍入库）
+.env
+.env.*
+!.env.example
+
+# Windows 资源管理器元数据
+Thumbs.db
+

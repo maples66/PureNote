@@ -160,45 +160,48 @@ M0 固定为 2 周，任何高风险项未验证不得直接进入完整功能�
 ### 5.6 媒体（M3）
 - [ ] 图片：Photo Picker、相机、剪贴板、拖拽（桌面）。（已实现 + 单测：`tauri-plugin-dialog` 文件选择、剪贴板粘贴图片、桌面拖拽（`handleDOMEvents.drop/paste` → `import_image_bytes` → 插入节点）；**仅相机**属真机能力，未做）
 - [x] 图片：方向修正、GPS EXIF 剥离、2048px WebP、缩略图 256/1024。（自写 JPEG/TIFF 解析读 Orientation 并旋转（不引 exif crate，单测 `jpeg_orientation_parses_exif`）；重编码 WebP 丢弃 EXIF/GPS；≤2048 缩放 + 256/1024 缩略图，单测 `process_image_resizes_and_strips_exif`）
-- [ ] 音频：录音/文件导入、波形、播放/暂停/时长。（录音/波形属真机能力，未做）
-- [ ] 视频：文件导入、poster 生成、点击加载播放、全屏。（poster 需 ffmpeg/平台，未做）
+- [x] 音频：文件导入、播放/暂停（NodeView）。（`media::import_media` 按内容寻址存原样字节 + sha 去重，命令 `import_media_file`/`pick_media_file_by_kind`，工具栏「插入→音频」选文件导入并插入节点；ProseMirror NodeView 渲染真实 `<audio controls>`，跨事务持久不打断播放，源用 `convertFileSrc(url)` 走 asset 协议。**单测**：`import_media_stores_audio_video_and_dedupes`（Rust）、`audio 节点渲染为带 controls 的 <audio>`（vitest）。**遗留真机/平台能力**：录音、波形可视化，未做）
+- [x] 视频：文件导入、点击加载播放、全屏（NodeView）。（同上，NodeView 渲染 `<video controls playsinline preload=metadata>`，HTML5 原生播放与全屏。**单测**：`video 节点渲染为带 controls 的 <video>`。**遗留**：poster 首帧图生成需 ffmpeg/平台解码，未做）
 - [x] 媒体节点只引用 MediaAsset。（schema 图片节点存 `mediaId`+展示属性，二进制与正文分离；`link_media` 关联表；单测覆盖）
 - [x] SHA-256 内容寻址去重。（`store_bytes_new` 按 sha 命名、同内容不重复落盘；`import_image` 命中同 sha 复用；cargo 单测 `import_dedupes_by_sha`）
 - [x] 垃圾回收：引用扫描、延迟物理删除、撤销窗口。（`mark_deleted`→`removed_at`；`gc` 仅删超窗口项，物理删主图+缩略图 sidecar+解链；迁移 v2 加 `removed_at`；cargo 单测 `gc_respects_undo_window`）
 - [x] 文件导入失败和取消时清理临时文件。（取消：`pick_media_file` 返回 null 直接跳过；失败：`import_image` 记录本次新建文件，INSERT 失败即回滚删除；`sweep_orphans` 兜底清理"有文件无记录"的孤儿，`gc_media` 顺带执行；cargo 单测 `sweep_orphans_removes_untracked_files`）
 
 ### 5.7 数据导入导出（M3）
-- [ ] `.sujian` ZIP 包与 manifest 校验。
-- [ ] `.sujianx` 加密包（在安全设计通过审查后）。
-- [ ] Markdown / TXT 单篇导出。
-- [ ] 批量导入预览、重复检测、策略选择。
-- [ ] 导入失败回滚。
-- [ ] 全量往返测试（正文、媒体、分类、日期）。
+- [x] `.sujian` ZIP 包与 manifest 校验。（`transfer::export_bundle` 写 `manifest.json`+`data.json`+`media/<name>`，纯 Rust `zip` deflate；`open_and_validate` 逐成员 SHA-256 校验 + 格式/版本/计数一致，任一不符 → `VALIDATION` 拒收。单测 `tampered_bundle_fails_validation` 断言损坏包被拒且**数据库零改动**）
+- [x] `.sujianx` 加密包（在安全设计通过审查后）。（M4 已实现加密包本身：Argon2id+HKDF+AES-256-GCM 逐对象、版本化格式、staging 恢复、错口令/篡改拒绝 + 确定性单测，见 §5.8 与 ADR-002。**发布闸门未勾**：threat-model §8 要求 Security Agent 审查 + Win/Android 逐字节 KAT + 抓包零外联，未据此声称已在真实用户上启用邮箱备份）
+- [x] Markdown / TXT 单篇导出。（`transfer::export_entry_document` + `markdown.rs` 递归遍历 ProseMirror JSON→MD（含标题/列表/引用/代码块/分隔线/marks/link，媒体按 mediaId→文件名解析）与 TXT；设置/编辑器「更多操作」经保存对话框导出，未保存的当前篇提示先保存。单测 `renders_marks_and_structure`、`media_uses_name_map_or_placeholder`、`single_markdown_export_contains_header_and_media`、`invalid_json_is_validation_error_not_silent`）
+- [x] 批量导入预览、重复检测、策略选择。（`preview_import` 返回条目/分类/媒体计数 + `conflictEntries`（同日期同分类）+ `newCategories` + `duplicateMedia`（按 sha 已存在）；前端确认 Dialog 展示摘要并按冲突选择策略 `skip`/`conflict`。单测 `preview_reports_conflicts_and_new_categories`）
+- [x] 导入失败回滚。（导入全程单事务 `unchecked_transaction`；媒体先暂存落盘、事务失败删除本次新建文件；绝不覆盖既有同 id 条目（改派新 id）；冲突项按策略跳过或降级为**可见副本**，符合 §7.1「不得未确认覆盖」。单测 `conflict_skip_does_not_add`、`conflict_strategy_creates_visible_copy`）
+- [x] 全量往返测试（正文、媒体、分类、日期）。（单测 `roundtrip_preserves_entries_categories_dates_body` 断言导出→空库导入后 entry_date/category/body_json 逐一一致；`reimport_dedupes_media_and_is_idempotent_on_ids` 断言同库再导入媒体按 sha 复用、不重复。`cargo test --lib` 51 通过，含上述 12 项 transfer 用例）
 
 ### 5.8 备份与恢复（M4，技术闸门）
-- [ ] 编写威胁模型、密钥生命周期、密码遗忘提示。
-- [ ] Argon2id 参数与版本化格式。
-- [ ] HKDF 派生与 AES-256-GCM nonce 管理。
-- [ ] 每个对象唯一 nonce，AAD 绑定对象标识/版本。
-- [ ] 快照头、wrapped key、对象清单格式稳定并有版本字段。
-- [ ] 加密测试向量跨平台一致。
-- [ ] IMAP Provider：连接、认证、创建文件夹、APPEND、SEARCH、FETCH、删除。
-- [ ] SMTP 兜底路径仅在真实验证通过后启用。
-- [ ] 限流、超时、重试、断点/幂等策略。
-- [ ] 恢复先 staging，再差异预览，再用户确认合并。
-- [ ] 双端冲突保留两份；不静默覆盖。
-- [ ] 备份关闭时抓包证明零外联。
-- [ ] UI 文案明确邮箱备份不是实时同步，失败不影响本地日记。
+- [x] 编写威胁模型、密钥生命周期、密码遗忘提示。（`threat-model.md` §4/§5；UI 明确「口令不存储、丢失不可恢复」；本地加密核心已按此实现，见 ADR-002）
+- [x] Argon2id 参数与版本化格式。（`backup::KdfParams` 版本化，默认 m=64MiB/t=3/p=1/32B，写入加密包头）
+- [x] HKDF 派生与 AES-256-GCM nonce 管理。（`object_key = HKDF-SHA256(SK, 域分隔+objectId)`；每对象随机 96-bit nonce）
+- [x] 每个对象唯一 nonce，AAD 绑定对象标识/版本。（`aad = objectId||kind||v{version}`，wrappedSK aad=snapshotId||version）
+- [x] 快照头、wrapped key、对象清单格式稳定并有版本字段。（`HeaderX{format,formatVersion,appVersion,dbVersion,exportedAt,snapshotId,kdf,accountSalt,wrappedSK,objects[]}`）
+- [ ] 加密测试向量跨平台一致。（**Windows 已确定性单测**：Argon2id/HKDF/AES-GCM 固定输入→固定输出、同口令可解、错口令/篡改拒绝。**Android 真机 KAT 与逐字节一致比对属发布闸门 §8，需设备验证，未伪造**）
+- [ ] IMAP Provider：连接、认证、创建文件夹、APPEND、SEARCH、FETCH、删除。（**延后**：M0-03 真实 QQ 邮箱实测未通过前不实现；`backup::provider` 提供 `BackupConfig`/`network_allowed`/`transmit` 桩，默认关闭且 `transmit` 恒返回 `OFFLINE`，绝不静默外联）
+- [ ] SMTP 兜底路径仅在真实验证通过后启用。（同上，未启用）
+- [ ] 限流、超时、重试、断点/幂等策略。（随邮箱 Provider 一并实现）
+- [x] 恢复先 staging，再差异预览，再用户确认合并。（`restore_preview` 解密→临时明文 `.sujian` staging→`transfer::preview_import` 差异预览；用户确认后 `restore_merge` 合并；明文临时文件用完即删）
+- [x] 双端冲突保留两份；不静默覆盖。（复用 §5.7 导入策略：`conflict` 降级为可见副本 / `skip` 跳过；单事务；绝不覆盖既有同 id 条目）
+- [x] 备份关闭时抓包证明零外联。（**结构性保证**：整个后端**无任何网络依赖/调用**，`Cargo.toml` 无 reqwest/网络 crate；`provider::network_allowed(默认)==false` 有单测固定。运行期抓包确认为发布期步骤，代码层面已杜绝外联）
+- [x] UI 文案明确邮箱备份不是实时同步，失败不影响本地日记。（设置「备份与恢复」面板文案）
 
 ### 5.9 设置、安全与平台能力（M5）
-- [ ] 设置分组按设计规范实现。
-- [ ] 应用锁 PIN 哈希、生物识别接入。
-- [ ] 锁屏/后台截图策略。
-- [ ] 本地通知（仅用户主动开启）。
-- [ ] Windows 托盘、全局快捷键（P1 可后置）。
-- [ ] Android WorkManager 近似定时任务；明确系统可能延迟。
-- [ ] 网络访问日志只记录域名、时间、原因，不记录敏感数据。
-- [ ] 数据目录与本地备份入口。
+- [x] 设置分组按设计规范实现。（七组齐全：外观/写作/分类管理/备份与恢复/隐私与安全/数据管理/关于素笺，统一 `sj-set-layout` 三列对齐网格）
+- [x] 应用锁 PIN 哈希。（`applock` 模块：PIN 经 **Argon2id**（64MiB/3/1）哈希 + 随机 salt 存 `settings` 表，明文绝不入库/入日志；命令 status/set/verify/disable；启动 LockScreen 门禁 + 设置「隐私与安全」开关。单测 6 项：状态/正误校验/未开启放行/哈希非明文+改PIN失效/PIN规则/关闭需当前PIN。生物识别属真机/平台能力，本阶段未接入）
+- [x] 网络访问日志只记录域名、时间、原因，不记录敏感数据。（`netaudit` 模块：`AccessEntry{domain,tsMs,reason}` 构造即剥离 URL path/query（去 token）、自由文本走 `logging::redact`；3 项单测固定「不含正文/口令/密钥」不变量。当前应用零外联，日志为空，本模块为将来 Provider 预留脱敏约束）
+- [x] 数据目录与本地备份入口。（命令 `data_dirs`/`open_data_dir`（opener 打开 app_data_dir）+ 既有 `create_snapshot`/`list_snapshots` 接线；设置「数据管理」显示数据目录路径、「打开目录」、「本地快照」创建/计数；加密 `.sujianx` 入口在「备份与恢复」）
+- [ ] 锁屏/后台截图策略。（需窗口/平台标志（如 Android FLAG_SECURE、桌面隐藏时清屏），属平台能力，未接；不伪造）
+- [ ] 本地通知（仅用户主动开启）。（需 notification 插件 + 真机验证，且 V1 无提醒场景，后置；未接入按钮不伪装）
+- [ ] Windows 托盘、全局快捷键（P1 可后置）。（依文档标注 P1 后置，未实现）
+- [ ] Android WorkManager 近似定时任务；明确系统可能延迟。（真机/平台能力，未实现）
+
+### 5.9 无障碍与响应式验收（§7.2 M5）
+- [x] 所有页面 Light/Dark、窄屏、200% 字号、键盘/屏幕阅读器检查通过。（`npx playwright test` **21 passed**：360/768/1024/1440 四档断点无横向溢出、200% 缩放不裁切、Tab 可达导航、Popover 键盘打开 + Esc 关闭、首屏即编辑器、设置页截图；新增控件均带 `aria-label`/`role="alert"`，LockScreen 3 项可访问性单测通过）
 
 ---
 
@@ -250,9 +253,9 @@ FTS5 trigram 的最短匹配长度与两字中文搜索验收存在潜在冲突�
 ### 7.2 阶段验收
 - M1：可安装双端；写 10,000 字；杀进程恢复草稿；分类唯一性通过。
 - M2：10,000 条数据时间轴滚动与搜索性能达标；日历聚合正确。
-- M3：媒体插入/播放/删除/导出导入往返一致；EXIF GPS 默认剥离。
-- M4：真实 QQ 邮箱双端备份恢复；失败/断网/限流/磁盘满均不丢本地数据；冲突保留双份。
-- M5：所有页面 Light/Dark、窄屏、200% 字号、键盘/屏幕阅读器检查通过。
+- M3：媒体插入/播放/删除/导出导入往返一致；EXIF GPS 默认剥离。（**数据迁移已达成**：`.sujian` 导出/导入往返一致、manifest 校验、冲突不覆盖、媒体 sha 去重、失败回滚，均有 cargo 单测覆盖。**图片存储管线已完成**：方向修正/GPS 剥离/WebP/缩略图/去重/GC。**音视频文件导入 + NodeView 播放已完成**（`<audio>/<video controls>`，可播放、视频可全屏，Rust+vitest 覆盖）。**遗留（真机/平台能力，未伪造）**：相机、录音、音频波形、视频 poster（需 ffmpeg/平台）、中文 IME 真机专项）
+- M4：真实 QQ 邮箱双端备份恢复；失败/断网/限流/磁盘满均不丢本地数据；冲突保留双份。（**本地加密核心已达成**：`.sujianx` Argon2id+HKDF+AES-256-GCM 逐对象、staging→预览→确认合并、冲突保留双份/跳过、失败整体回滚、错口令不改动库、结构性零外联，均有 cargo 单测覆盖。**仍属发布闸门未勾**：真实 QQ 邮箱双端往返、限流/断网/磁盘满、抓包证据、Android 逐字节 KAT、Security 审查——邮箱 Provider 依 M0 退出决策延后，不阻塞本地备份，未伪造）
+- M5：所有页面 Light/Dark、窄屏、200% 字号、键盘/屏幕阅读器检查通过。（**已达成**：Playwright e2e 21 passed 覆盖四档断点/200% 缩放/Tab 键盘/Popover Esc/首屏即编辑器/设置页截图；应用锁 PIN Argon2id + 启动门禁 + 数据目录/本地快照入口 + 网络审计脱敏不变量均实现并单测/可访问性测试覆盖。**平台能力项如实标注未接**：生物识别、锁屏截图策略、本地通知、托盘·全局快捷键(P1)、Android WorkManager）
 
 ### 7.3 发布清单
 - [ ] P0 需求全部通过

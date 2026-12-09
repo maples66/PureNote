@@ -31,7 +31,14 @@ export default function Popover({ trigger, label, align = "end", children }: Pop
         {trigger}
       </button>
       {open && (
-        <div className={`sj-pop__panel sj-pop__panel--${align}`} role="menu">
+        <div
+          className={`sj-pop__panel sj-pop__panel--${align}`}
+          role="menu"
+          onClick={(e) => {
+            // F14：选中任一菜单项后自动关闭（item 自身 onClick 先执行，再冒泡到这里）。
+            if ((e.target as HTMLElement).closest('[role="menuitem"]')) setOpen(false);
+          }}
+        >
           {children}
         </div>
       )}

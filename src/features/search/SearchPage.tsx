@@ -2,15 +2,24 @@ import { useEffect, useState } from "react";
 import { Chip, EmptyState, SelectInput, TextInput } from "../../components";
 import { isTauri, searchEntries } from "../../ipc/client";
 import type { SearchFilterDTO, SearchHitDTO } from "../../ipc/types";
-import { CATEGORIES } from "../types";
+import { labelOf, useCategories } from "../useCategories";
 import type { PageProps } from "../types";
 import "../pages.css";
 import "./search.css";
 
 const PAGE = 20;
 
+/** YYYY-MM-DD → YYYY年M月D日（F18 统一中文日期）。 */
+function fmtDate(iso: string): string {
+  const [y, m, d] = iso.split("-").map(Number);
+  if (!y || !m || !d) return iso;
+  return `${y}年${m}月${d}日`;
+}
+
 /** 搜索：全文检索 + 独立筛选面板（日期/分类/媒体）+ 结果分页（design-spec §5.4）。 */
-export default function SearchPage(_props: PageProps) {
+export default function SearchPage(props: PageProps) {
+  const { onNavigate } = props;
+  const categories = useCategories();
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<string>("");
   const [media, setMedia] = useState<string>("");
@@ -90,7 +99,7 @@ export default function SearchPage(_props: PageProps) {
         </Chip>
         {category && (
           <Chip active onClick={() => setCategory("")}>
-            分类：{category} ✕
+            分类：{labelOf(categories, category)} ✕
           </Chip>
         )}
         {media && (
@@ -108,7 +117,7 @@ export default function SearchPage(_props: PageProps) {
             onChange={(e) => setCategory(e.currentTarget.value)}
           >
             <option value="">全部分类</option>
-            {CATEGORIES.map((c) => (
+            {categories.map((c) => (
               <option key={c.key} value={c.key}>
                 {c.label}
               </option>
@@ -159,9 +168,23 @@ export default function SearchPage(_props: PageProps) {
         <>
           <ul className="sj-results">
             {hits.map((h) => (
-              <li key={h.entryId} className="sj-result">
+              <li
+                key={h.entryId}
+                className="sj-result"
+                role="button"
+                tabIndex={0}
+                aria-label={`打开 ${h.entryDate} 的日记`}
+                onClick={() =>
+                  onNavigate("write", { date: h.entryDate, category: h.categoryKey, entryId: h.entryId })
+                }
+                onKeyDown={(e) => {
+                  if (e.key === "Enter")
+                    onNavigate("write", { date: h.entryDate, category: h.categoryKey, entryId: h.entryId });
+                }}
+              >
                 <div className="sj-result-meta">
-                  {h.entryDate} · {h.categoryKey}
+                  {fmtDate(h.entryDate)} · {labelOf(categories, h.categoryKey)}
+                  {h.isConflict && <span className="sj-conflict-tag">冲突副本</span>}
                 </div>
                 {h.title && <div className="sj-result-title">{h.title}</div>}
                 <div className="sj-result-snip" dangerouslySetInnerHTML={{ __html: h.snippet }} />

@@ -1,6 +1,6 @@
 import { EditorState, Plugin, PluginKey, type Command } from "prosemirror-state";
 import type { Node } from "prosemirror-model";
-import { EditorView } from "prosemirror-view";
+import { EditorView, type NodeView } from "prosemirror-view";
 import { history, redo, undo } from "prosemirror-history";
 import { keymap } from "prosemirror-keymap";
 import { baseKeymap, lift, setBlockType, toggleMark, wrapIn } from "prosemirror-commands";
@@ -105,6 +105,10 @@ export class EditorController {
     this.view = new EditorView(el, {
       state: this.buildState(initialDoc),
       attributes: { class: "sj-pm", "aria-label": "日记正文" },
+      nodeViews: {
+        audio: mediaNodeView("audio", "音频"),
+        video: mediaNodeView("video", "视频"),
+      },
       dispatchTransaction: (tr) => this.view.updateState(this.view.state.apply(tr)),
     });
 
@@ -229,8 +233,8 @@ export class EditorController {
         if (marks.some((m) => m.type === type)) names.push(name);
       } else {
         let found = false;
-        state.doc.nodesBetween(from, to, (_n, _pos, parent) => {
-          if (parent && parent.marks.some((m) => m.type === type)) found = true;
+        state.doc.nodesBetween(from, to, (node) => {
+          if (node.isText && node.marks.some((m) => m.type === type)) found = true;
         });
         if (found) names.push(name);
       }
@@ -446,6 +450,19 @@ export class EditorController {
   removeLink(): void {
     this.run(toggleMark(M("link")));
   }
+  /** F13：清除选区内的所有行内标记（保留文本与块结构）。 */
+  clearMarks(): void {
+    this.run((s, d) => {
+      const { from, to } = s.selection;
+      if (from === to) return false;
+      d?.(s.tr.removeMark(from, to, null).scrollIntoView());
+      return true;
+    });
+  }
+  /** F13：为选区应用/取消文字颜色（低饱和预设）。 */
+  toggleColor(color: string): void {
+    this.run(toggleMark(M("textColor"), { color }));
+  }
   doUndo(): void {
     this.run(undo);
   }
@@ -474,6 +491,50 @@ function buildShortcuts() {
 function imageFiles(files?: FileList | null): File[] {
   if (!files) return [];
   return Array.from(files).filter((f) => f.type.startsWith("image/"));
+}
+
+/**
+ * 音频/视频 NodeView：渲染真实的 <audio>/<video controls>，可播放、视频可全屏。
+ * 源用节点 `src` 属性（插入时由 convertFileSrc 生成的 asset URL）。NodeView 让媒体元素在
+ * 事务更新间持久存在（避免每次重渲染打断播放）；控件内事件不回传给 ProseMirror。
+ */
+function mediaNodeView(tag: "audio" | "video", label: string) {
+  return (node: Node): NodeView => {
+    const dom = document.createElement("div");
+    dom.className = `sj-media sj-media--${tag}`;
+    dom.setAttribute("data-node", tag);
+    const renderSrc = (src: string) => {
+      dom.textContent = "";
+      if (!src) {
+        const span = document.createElement("span");
+        span.className = "sj-media__empty";
+        span.textContent = `（未选择${label}文件）`;
+        dom.append(span);
+        return;
+      }
+      const el = document.createElement(tag) as HTMLMediaElement;
+      el.setAttribute("controls", "");
+      el.setAttribute("preload", "metadata");
+      if (tag === "video") el.setAttribute("playsinline", "");
+      el.setAttribute("src", src);
+      dom.append(el);
+    };
+    renderSrc((node.attrs.src as string) || "");
+    return {
+      dom,
+      stopEvent: (event) => dom.contains(event.target as globalThis.Node),
+      ignoreMutation: () => true,
+      selectNode: () => dom.classList.add("sj-media--selected"),
+      deselectNode: () => dom.classList.remove("sj-media--selected"),
+      update: (nd) => {
+        const next = (nd.attrs.src as string) || "";
+        const cur = dom.querySelector(tag)?.getAttribute("src") || "";
+        if (next !== cur) renderSrc(next);
+        return true;
+      },
+      destroy: () => {},
+    };
+  };
 }
 
 function buildInputRules() {

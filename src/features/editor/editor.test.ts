@@ -227,6 +227,45 @@ describe("自动保存 / 草稿 / composition 守护", () => {
   });
 });
 
+describe("音视频 NodeView（§5.6）", () => {
+  let t: ReturnType<typeof mount>;
+  afterEach(() => {
+    t?.ctrl.destroy();
+  });
+
+  it("video 节点渲染为带 controls 的 <video>", () => {
+    t = mount();
+    t.ctrl.insertMedia("video", {
+      mediaId: "v1",
+      src: "http://asset.localhost/v.mp4",
+      poster: "",
+    });
+    const v = t.ctrl.view.dom.querySelector("video");
+    expect(v).not.toBeNull();
+    expect(v?.getAttribute("controls")).not.toBeNull();
+    expect(v?.getAttribute("src")).toBe("http://asset.localhost/v.mp4");
+  });
+
+  it("audio 节点渲染为带 controls 的 <audio>", () => {
+    t = mount();
+    t.ctrl.insertMedia("audio", {
+      mediaId: "a1",
+      src: "http://asset.localhost/a.mp3",
+      durationMs: null,
+    });
+    const a = t.ctrl.view.dom.querySelector("audio");
+    expect(a).not.toBeNull();
+    expect(a?.getAttribute("src")).toBe("http://asset.localhost/a.mp3");
+  });
+
+  it("无 src 时渲染占位提示而非空元素", () => {
+    t = mount();
+    t.ctrl.insertMedia("video", { mediaId: "", src: "", poster: "" });
+    expect(t.ctrl.view.dom.querySelector("video")).toBeNull();
+    expect(t.ctrl.view.dom.querySelector(".sj-media__empty")).not.toBeNull();
+  });
+});
+
 describe("拖拽 / 粘贴图片", () => {
   function mountWith(onFiles: (files: File[]) => void) {
     const el = document.createElement("div");

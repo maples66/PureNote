@@ -164,6 +164,13 @@
   overflow: hidden;
   display: flex;
   flex-direction: column;
+  padding-bottom: var(--sj-space-5);
+}
+/* P0-1/L1：flex 纵向容器里交叉轴 auto 外边距会让 .sj-page 收缩成内容宽（实测 424px）。
+   显式撑满，由 max-width:720 + margin-inline:auto 负责居中，恢复 720px 正文列。 */
+.sj-content[data-view="write"] .sj-page,
+.sj-content[data-view="timeline"] .sj-page {
+  width: 100%;
 }
 
 /* 底部导航（默认隐藏） */
@@ -211,6 +218,11 @@
   }
   .sj-topbar {
     padding: 0 var(--sj-space-5);
+  }
+  /* A4：顶栏图标按钮移动端 44×44 */
+  .sj-icon-btn {
+    width: 44px;
+    height: 44px;
   }
   .sj-content {
     flex: 1;

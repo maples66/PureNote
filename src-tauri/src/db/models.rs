@@ -39,6 +39,8 @@ pub struct SearchHit {
     pub category_key: String,
     pub title: Option<String>,
     pub snippet: String,
+    /// F7：是否为冲突副本（搜索里需标注，避免与正式日记混淆）。
+    pub is_conflict: bool,
 }
 
 /// 搜索筛选（design-spec §5.4：日期范围、分类、媒体类型）。
@@ -104,6 +106,8 @@ pub struct TimelineEntry {
     pub media_count: i64,
     /// 'video' | 'image' | 'audio' | null
     pub cover_kind: Option<String>,
+    /// M3：封面媒体的主文件绝对路径（前端据此取缩略图 `<stem>.t256.webp`）。
+    pub cover_path: Option<String>,
 }
 
 /// 某天各分类的正式日记数量。

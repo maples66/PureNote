@@ -2,11 +2,20 @@ import type { ViewId } from "../components/AppShell";
 
 export type ThemeMode = "system" | "light" | "dark";
 
+/** 应用内路由目标（P0-2：从时间轴/搜索/日历打开指定日期/分类的日记）。 */
+export interface Route {
+  date?: string;
+  category?: string;
+  entryId?: string;
+}
+
 /** 页面骨架共享入参。`themeMode`/`onThemeMode` 让设置页的主题项成为真实功能。 */
 export interface PageProps {
-  onNavigate: (view: ViewId) => void;
+  onNavigate: (view: ViewId, route?: Route) => void;
   themeMode: ThemeMode;
   onThemeMode: (next: ThemeMode) => void;
+  /** 当前路由目标（仅编辑器消费）。 */
+  route?: Route;
 }
 
 /** 分类：颜色取自 tokens，键名待 M1 §5.3 与 DB categories 对齐。 */

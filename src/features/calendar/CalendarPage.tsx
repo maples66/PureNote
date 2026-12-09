@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Button, EmptyState, IconButton, Sheet } from "../../components";
 import { calendarMonth, isTauri } from "../../ipc/client";
 import type { CalendarDayDTO } from "../../ipc/types";
+import { labelOf, useCategories } from "../useCategories";
 import type { PageProps } from "../types";
 import { useMediaQuery } from "../useMediaQuery";
 import DayDots from "./DayDots";
@@ -9,9 +10,15 @@ import "../pages.css";
 
 const WEEK = ["一", "二", "三", "四", "五", "六", "日"];
 const pad = (n: number) => String(n).padStart(2, "0");
+const chunk = <T,>(arr: T[], n: number): T[][] => {
+  const out: T[][] = [];
+  for (let i = 0; i < arr.length; i += n) out.push(arr.slice(i, i + n));
+  return out;
+};
 
 /** 日历：月视图（真实公历）+ 每日本地数据库聚合的分类色点（最多 3 + N）与媒体标记。 */
 export default function CalendarPage({ onNavigate }: PageProps) {
+  const categories = useCategories();
   const today = new Date();
   const [cursor, setCursor] = useState(() => new Date(today.getFullYear(), today.getMonth(), 1));
   const [selected, setSelected] = useState<number | null>(today.getDate());
@@ -78,38 +85,46 @@ export default function CalendarPage({ onNavigate }: PageProps) {
       </div>
 
       <div className="sj-cal-grid" role="grid" aria-label={`${monthLabel} 日历`}>
-        {WEEK.map((w) => (
-          <div key={w} className="sj-cal-weekday">
-            {w}
+        <div className="sj-cal-row" role="row">
+          {WEEK.map((w) => (
+            <div key={w} className="sj-cal-weekday" role="columnheader">
+              {w}
+            </div>
+          ))}
+        </div>
+        {chunk(cells, 7).map((row, ri) => (
+          <div key={`r${ri}`} className="sj-cal-row" role="row">
+            {row.map((d, ci) => {
+              if (d === null) {
+                return <div key={`e${ri}-${ci}`} role="gridcell" aria-hidden />;
+              }
+              const info = dayMap[dateKey(d)];
+              const aria = `${dateKey(d)}${
+                info ? `，${info.dots.length + info.extra} 个分类${info.hasMedia ? "，含媒体" : ""}` : "，无记录"
+              }`;
+              return (
+                <button
+                  key={d}
+                  type="button"
+                  role="gridcell"
+                  aria-label={aria}
+                  aria-selected={d === selected}
+                  className={[
+                    "sj-cal-day",
+                    isCurrentMonth && d === today.getDate() ? "today" : "",
+                    d === selected ? "selected" : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" ")}
+                  onClick={() => setSelected(d)}
+                >
+                  {d}
+                  {info && <DayDots dots={info.dots} extra={info.extra} hasMedia={info.hasMedia} />}
+                </button>
+              );
+            })}
           </div>
         ))}
-        {cells.map((d, i) =>
-          d === null ? (
-            <div key={`b${i}`} />
-          ) : (
-            <button
-              key={d}
-              type="button"
-              className={[
-                "sj-cal-day",
-                isCurrentMonth && d === today.getDate() ? "today" : "",
-                d === selected ? "selected" : "",
-              ]
-                .filter(Boolean)
-                .join(" ")}
-              onClick={() => setSelected(d)}
-            >
-              {d}
-              {dayMap[dateKey(d)] && (
-                <DayDots
-                  dots={dayMap[dateKey(d)]!.dots}
-                  extra={dayMap[dateKey(d)]!.extra}
-                  hasMedia={dayMap[dateKey(d)]!.hasMedia}
-                />
-              )}
-            </button>
-          ),
-        )}
       </div>
 
       {selected !== null &&
@@ -125,17 +140,19 @@ export default function CalendarPage({ onNavigate }: PageProps) {
                   {day.dots.map((dot) => (
                     <span key={dot.key} className="sj-tl-meta">
                       <span className="sj-cat-dot" style={{ background: dot.color }} />
-                      {dot.key}
+                      {labelOf(categories, dot.key)}
                     </span>
                   ))}
                   {day.extra > 0 && <span className="sj-note">＋{day.extra} 分类</span>}
                 </div>
                 <Button
                   variant="primary"
-                  onClick={() => onNavigate("write")}
+                  onClick={() =>
+                    onNavigate("write", { date: dateKey(selected), category: day.dots[0]?.key })
+                  }
                   style={{ marginTop: 12 }}
                 >
-                  打开今天的日记
+                  打开这一天
                 </Button>
               </>
             ) : (
@@ -148,8 +165,11 @@ export default function CalendarPage({ onNavigate }: PageProps) {
                     : "日历聚合依赖本机数据库，请在应用中使用。"
                 }
                 action={
-                  <Button variant="primary" onClick={() => onNavigate("write")}>
-                    补记一篇
+                  <Button
+                    variant="primary"
+                    onClick={() => onNavigate("write", { date: dateKey(selected) })}
+                  >
+                    补记这一天
                   </Button>
                 }
               />

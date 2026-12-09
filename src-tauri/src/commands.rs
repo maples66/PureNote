@@ -11,11 +11,22 @@ use crate::db::models::{
     TimelineEntry,
 };
 use crate::db::{validate_snapshot, Db};
+use crate::backup::{self, BackupSummary, RestorePreview};
+use crate::applock::{self, AppLockStatus};
 use crate::error::AppError;
 use crate::media::MediaAsset;
+use crate::transfer::{self, ExportSummary, ImportPreview, ImportResult};
 use std::path::PathBuf;
 use tauri::{AppHandle, Manager, State};
-use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_dialog::{DialogExt, FilePath};
+
+/// 把对话框返回的 `FilePath` 归一为本地路径。
+fn fp_to_path(fp: FilePath) -> Option<PathBuf> {
+    match fp {
+        FilePath::Path(p) => Some(p),
+        FilePath::Url(u) => u.to_file_path().ok(),
+    }
+}
 
 /// `ping` 的返回负载。字段以 camelCase 暴露给前端。
 #[derive(Debug, Clone, Serialize)]
@@ -69,6 +80,43 @@ pub fn pick_media_file(app: AppHandle) -> Option<String> {
         .add_filter("图片", &["png", "jpg", "jpeg", "webp", "gif"])
         .blocking_pick_file()
         .map(|p| p.to_string())
+}
+
+const AUDIO_EXTS: &[&str] = &["mp3", "wav", "m4a", "aac", "ogg", "oga", "opus", "flac"];
+const VIDEO_EXTS: &[&str] = &["mp4", "webm", "mov", "m4v", "mkv", "avi"];
+
+/// 按媒体类型（image|audio|video）弹出对应过滤的原生文件选择框；取消返回 null。
+#[tauri::command]
+pub fn pick_media_file_by_kind(app: AppHandle, kind: String) -> Option<String> {
+    let (title, exts): (&str, &[&str]) = match kind.as_str() {
+        "audio" => ("选择音频", AUDIO_EXTS),
+        "video" => ("选择视频", VIDEO_EXTS),
+        _ => ("选择图片", &["png", "jpg", "jpeg", "webp", "gif"]),
+    };
+    app.dialog()
+        .file()
+        .set_title(title)
+        .add_filter(title, exts)
+        .blocking_pick_file()
+        .map(|p| p.to_string())
+}
+
+/// 由 kind + 扩展名推断 MIME（供 NodeView / asset 协议使用）。
+fn mime_for(kind: &str, ext: &str) -> &'static str {
+    match (kind, ext) {
+        ("audio", "mp3") => "audio/mpeg",
+        ("audio", "wav") => "audio/wav",
+        ("audio", "m4a") | ("audio", "mp4") => "audio/mp4",
+        ("audio", "aac") => "audio/aac",
+        ("audio", "ogg") | ("audio", "oga") | ("audio", "opus") => "audio/ogg",
+        ("audio", "flac") => "audio/flac",
+        ("video", "mp4") | ("video", "m4v") => "video/mp4",
+        ("video", "webm") => "video/webm",
+        ("video", "mov") => "video/quicktime",
+        ("video", "mkv") => "video/x-matroska",
+        ("video", "avi") => "video/x-msvideo",
+        _ => "application/octet-stream",
+    }
 }
 
 /// 返回今天（本地日期）指定分类的日记，不存在则创建。
@@ -266,6 +314,38 @@ pub fn import_image_bytes(
         .map(|c| crate::media::import_image(&c, &dir, &bytes))?
 }
 
+/// 导入音频/视频（内容寻址、去重、原样存储）；图片类型转交既有处理管线。
+#[tauri::command]
+pub fn import_media_file(
+    app: AppHandle,
+    db: State<Db>,
+    path: String,
+    kind: String,
+) -> Result<MediaAsset, AppError> {
+    if kind != "audio" && kind != "video" {
+        return import_image(app, db, path);
+    }
+    let dir = media_dir(&app)?;
+    let bytes = std::fs::read(&path).map_err(|_| AppError::NotFound {
+        what: "media source file",
+    })?;
+    // 仅取扩展名字母数字、限长，避免异常字符进入内容寻址文件名。
+    let raw_ext = PathBuf::from(&path)
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_lowercase();
+    let clean: String = raw_ext.chars().filter(|c| c.is_ascii_alphanumeric()).take(6).collect();
+    let ext = if clean.is_empty() {
+        if kind == "audio" { "m4a".to_string() } else { "mp4".to_string() }
+    } else {
+        clean
+    };
+    let mime = mime_for(&kind, &ext);
+    db.lock()
+        .map(|c| crate::media::import_media(&c, &dir, &bytes, &kind, &ext, &mime))?
+}
+
 #[tauri::command]
 pub fn get_media(db: State<Db>, id: String) -> Result<MediaAsset, AppError> {
     db.lock().map(|c| crate::media::get_asset(&c, &id))?
@@ -335,6 +415,250 @@ pub fn inspect_snapshot(app: AppHandle, path: String) -> Result<crate::db::Snaps
     } else {
         Err(AppError::Validation("非法快照路径"))
     }
+}
+
+// ---------- 数据迁移（§5.7） ----------
+
+/// 弹出「另存为」选择导出目标路径（`.sujian`）。取消返回 null。
+#[tauri::command]
+pub fn pick_export_path(app: AppHandle, default_name: String) -> Option<String> {
+    app.dialog()
+        .file()
+        .set_file_name(&default_name)
+        .add_filter("素笺数据包", &["sujian"])
+        .blocking_save_file()
+        .and_then(fp_to_path)
+        .map(|p| p.display().to_string())
+}
+
+/// 弹出「打开」选择待导入的 `.sujian` 路径。取消返回 null。
+#[tauri::command]
+pub fn pick_import_path(app: AppHandle) -> Option<String> {
+    app.dialog()
+        .file()
+        .add_filter("素笺数据包", &["sujian"])
+        .blocking_pick_file()
+        .and_then(fp_to_path)
+        .map(|p| p.display().to_string())
+}
+
+/// 导出全量数据到指定路径，返回统计摘要。
+#[tauri::command]
+pub fn export_bundle(app: AppHandle, db: State<Db>, path: String) -> Result<ExportSummary, AppError> {
+    let dir = media_dir(&app)?;
+    let dest = PathBuf::from(&path);
+    db.lock().map(|c| transfer::export_bundle(&c, &dir, &dest))?
+}
+
+/// 预览导入：校验包并给出与目标库的冲突/去重统计。
+#[tauri::command]
+pub fn preview_import_bundle(db: State<Db>, path: String) -> Result<ImportPreview, AppError> {
+    let src = PathBuf::from(&path);
+    db.lock().map(|c| transfer::preview_import(&c, &src))?
+}
+
+/// 执行导入。`strategy`：`skip` 跳过同槽冲突，`conflict` 冲突项保留为可见副本。
+#[tauri::command]
+pub fn import_bundle(
+    app: AppHandle,
+    db: State<Db>,
+    path: String,
+    strategy: String,
+) -> Result<ImportResult, AppError> {
+    let dir = media_dir(&app)?;
+    let src = PathBuf::from(&path);
+    db.lock().map(|c| transfer::import_bundle(&c, &dir, &src, &strategy))?
+}
+
+/// 单篇导出为 Markdown / TXT 到指定路径。`format`：`md` | `txt`。
+#[tauri::command]
+pub fn export_entry_document(
+    app: AppHandle,
+    db: State<Db>,
+    entry_id: String,
+    path: String,
+    format: String,
+) -> Result<(), AppError> {
+    // 导出文件名由前端在保存对话框中确定；这里只负责取内容再落盘。
+    let guard = db.lock()?;
+    let content = transfer::export_entry_document(&guard, &entry_id, &format)?;
+    drop(guard);
+    let _ = &app;
+    std::fs::write(PathBuf::from(&path), content.as_bytes())
+        .map_err(|e| AppError::Internal(format!("write export: {e}")))
+}
+
+// ---------- 加密备份（§5.8 M4） ----------
+
+fn staging_dir(app: &AppHandle) -> Result<PathBuf, AppError> {
+    let base = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| AppError::Internal(format!("app data dir: {e}")))?;
+    Ok(base.join("staging"))
+}
+
+/// 生成加密备份 `.sujianx`：弹出保存框 → 逐对象 AES-GCM 加密落盘。取消返回 null。
+#[tauri::command]
+pub fn create_backup(
+    app: AppHandle,
+    db: State<Db>,
+    password: String,
+) -> Result<Option<BackupSummary>, AppError> {
+    if password.is_empty() {
+        return Err(AppError::Validation("备份口令不能为空"));
+    }
+    let default = format!("purenote-{}.sujianx", crate::time::now_ms());
+    let chosen = app
+        .dialog()
+        .file()
+        .set_file_name(&default)
+        .add_filter("素笺加密备份", &["sujianx"])
+        .blocking_save_file();
+    let Some(path) = chosen.and_then(fp_to_path) else {
+        return Ok(None);
+    };
+    let mdir = media_dir(&app)?;
+    let conn = db.lock()?;
+    let sum = backup::create_encrypted_bundle(&conn, &mdir, &path, &password)?;
+    Ok(Some(sum))
+}
+
+/// 选择待恢复的 `.sujianx` 文件路径；取消返回 null。
+#[tauri::command]
+pub fn pick_restore_path(app: AppHandle) -> Option<String> {
+    app.dialog()
+        .file()
+        .add_filter("素笺加密备份", &["sujianx"])
+        .blocking_pick_file()
+        .and_then(fp_to_path)
+        .map(|p| p.display().to_string())
+}
+
+/// 解密并 staging 预览（不落库）：口令错误 / 篡改在此步即失败。
+#[tauri::command]
+pub fn preview_restore(
+    app: AppHandle,
+    db: State<Db>,
+    path: String,
+    password: String,
+) -> Result<RestorePreview, AppError> {
+    let staging = staging_dir(&app)?;
+    let conn = db.lock()?;
+    backup::restore_preview(&conn, &PathBuf::from(&path), &password, &staging)
+}
+
+/// 确认合并（复用 `.sujian` 导入的冲突策略 + 单事务回滚）。`strategy`：skip|conflict。
+#[tauri::command]
+pub fn restore_backup(
+    app: AppHandle,
+    db: State<Db>,
+    path: String,
+    password: String,
+    strategy: String,
+) -> Result<crate::transfer::ImportResult, AppError> {
+    let staging = staging_dir(&app)?;
+    let mdir = media_dir(&app)?;
+    let conn = db.lock()?;
+    backup::restore_merge(
+        &conn,
+        &mdir,
+        &PathBuf::from(&path),
+        &password,
+        &staging,
+        &strategy,
+    )
+}
+
+// ---------- 应用锁 + 数据目录（§5.9 M5） ----------
+
+/// 数据目录信息（供设置「数据管理」展示与打开）。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DataDirs {
+    pub data_dir: String,
+    pub db_path: String,
+    pub media_dir: String,
+    pub snapshots_dir: String,
+}
+
+#[tauri::command]
+pub fn data_dirs(app: AppHandle) -> Result<DataDirs, AppError> {
+    let base = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| AppError::Internal(format!("app data dir: {e}")))?;
+    Ok(DataDirs {
+        data_dir: base.display().to_string(),
+        db_path: base.join("purenote.db").display().to_string(),
+        media_dir: media_dir(&app)?.display().to_string(),
+        snapshots_dir: snapshot_dir(&app)?.display().to_string(),
+    })
+}
+
+/// 用系统文件管理器打开应用数据目录。
+#[tauri::command]
+pub fn open_data_dir(app: AppHandle) -> Result<(), AppError> {
+    use tauri_plugin_opener::OpenerExt;
+    let base = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| AppError::Internal(format!("app data dir: {e}")))?;
+    std::fs::create_dir_all(&base).map_err(|e| AppError::Internal(format!("mkdir: {e}")))?;
+    app.opener()
+        .open_path(base.display().to_string(), None::<String>)
+        .map_err(|e| AppError::Internal(format!("open dir: {e}")))
+}
+
+#[tauri::command]
+pub fn app_lock_status(db: State<Db>) -> Result<AppLockStatus, AppError> {
+    db.lock().map(|c| applock::status(&c))?
+}
+
+#[tauri::command]
+pub fn app_lock_set(db: State<Db>, pin: String, old_pin: Option<String>) -> Result<(), AppError> {
+    db.lock()
+        .map(|c| applock::set_pin(&c, &pin, old_pin.as_deref()))?
+}
+
+#[tauri::command]
+pub fn app_lock_verify(db: State<Db>, pin: String) -> Result<bool, AppError> {
+    db.lock().map(|c| applock::verify(&c, &pin))?
+}
+
+#[tauri::command]
+pub fn app_lock_disable(db: State<Db>, pin: String) -> Result<(), AppError> {
+    db.lock().map(|c| applock::disable(&c, &pin))?
+}
+
+/// F10：清空所有数据 —— 单事务把全部日记移入回收站（30 天可恢复），返回条目数。
+#[tauri::command]
+pub fn clear_data(db: State<Db>) -> Result<u64, AppError> {
+    db.lock().map(|c| crate::db::repository::soft_delete_all(&c))?
+}
+
+/// F12：彻底删除回收站中的某条目（物理删行；媒体交由 GC 撤销窗口处理）。
+#[tauri::command]
+pub fn purge_entry(db: State<Db>, id: String) -> Result<(), AppError> {
+    db.lock().map(|c| crate::db::repository::purge_entry(&c, &id))?
+}
+
+/// F7：列出冲突副本（is_conflict=1，未删除）。
+#[tauri::command]
+pub fn list_conflicts(db: State<Db>) -> Result<Vec<crate::db::models::Entry>, AppError> {
+    db.lock().map(|c| crate::db::repository::list_conflicts(&c))?
+}
+
+/// F8：草稿键列表（`date:category`），供启动检测未保存草稿。
+#[tauri::command]
+pub fn list_drafts(db: State<Db>) -> Result<Vec<String>, AppError> {
+    db.lock().map(|c| crate::db::repository::draft_keys(&c))?
+}
+
+/// F19：上次成功备份信息（时间/位置/规模）。
+#[tauri::command]
+pub fn last_backup(db: State<Db>) -> Result<Option<backup::LastBackup>, AppError> {
+    db.lock().map(|c| backup::last_backup(&c))?
 }
 
 #[cfg(test)]

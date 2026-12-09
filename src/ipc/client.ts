@@ -5,14 +5,23 @@
 import { invoke } from "@tauri-apps/api/core";
 import { COMMANDS, isErrorCode } from "./types";
 import type {
+  AppLockStatusDTO,
+  BackupSummaryDTO,
   CalendarDayDTO,
   CategoryCountDTO,
   CategoryDTO,
+  DataDirsDTO,
   DiagnosticsBundle,
   EntryDTO,
+  ExportSummaryDTO,
+  ImportPreviewDTO,
+  ImportResultDTO,
+  ImportStrategy,
   IPCError,
+  LastBackupDTO,
   MediaAssetDTO,
   PingResponse,
+  RestorePreviewDTO,
   SaveEntryInput,
   SearchFilterDTO,
   SearchResultDTO,
@@ -193,6 +202,21 @@ export function pickMediaFile(): Promise<string | null> {
   return callCommand<string | null>(COMMANDS.pickMediaFile);
 }
 
+/** 按媒体类型（image|audio|video）弹出对应过滤的文件选择框；取消返回 null。 */
+export function pickMediaFileByKind(
+  kind: "image" | "audio" | "video",
+): Promise<string | null> {
+  return callCommand<string | null>(COMMANDS.pickMediaFileByKind, { kind });
+}
+
+/** 导入音频/视频文件（内容寻址、去重、原样存储）；image 复用处理管线。 */
+export function importMediaFile(
+  path: string,
+  kind: "image" | "audio" | "video",
+): Promise<MediaAssetDTO> {
+  return callCommand<MediaAssetDTO>(COMMANDS.importMediaFile, { path, kind });
+}
+
 /** 导入图片：内容寻址、去重、方向/EXIF 处理、缩放。返回 mediaId 资源。 */
 export function importImage(path: string): Promise<MediaAssetDTO> {
   return callCommand<MediaAssetDTO>(COMMANDS.importImage, { path });
@@ -221,4 +245,138 @@ export function linkMedia(entryId: string, mediaId: string): Promise<void> {
 
 export function gcMedia(): Promise<number> {
   return callCommand<number>(COMMANDS.gcMedia);
+}
+
+// ---------- M3 §5.7：数据导入导出 ----------
+
+/** 弹出「另存为」选择 `.sujian` 导出路径；取消返回 null。 */
+export function pickExportPath(defaultName: string): Promise<string | null> {
+  return callCommand<string | null>(COMMANDS.pickExportPath, { defaultName });
+}
+
+/** 弹出「打开」选择待导入的 `.sujian` 路径；取消返回 null。 */
+export function pickImportPath(): Promise<string | null> {
+  return callCommand<string | null>(COMMANDS.pickImportPath);
+}
+
+/** 导出全量数据到指定路径。 */
+export function exportBundle(path: string): Promise<ExportSummaryDTO> {
+  return callCommand<ExportSummaryDTO>(COMMANDS.exportBundle, { path });
+}
+
+/** 预览导入包（校验 + 冲突/去重统计），不落库。 */
+export function previewImportBundle(path: string): Promise<ImportPreviewDTO> {
+  return callCommand<ImportPreviewDTO>(COMMANDS.previewImportBundle, { path });
+}
+
+/** 按策略执行导入：`skip` 跳过同槽冲突，`conflict` 保留为可见副本。 */
+export function importBundle(path: string, strategy: ImportStrategy): Promise<ImportResultDTO> {
+  return callCommand<ImportResultDTO>(COMMANDS.importBundle, { path, strategy });
+}
+
+/** 单篇导出为 Markdown / TXT 到指定路径。`format`：`"md"` | `"txt"`。 */
+export function exportEntryDocument(
+  entryId: string,
+  path: string,
+  format: "md" | "txt",
+): Promise<void> {
+  return callCommand<void>(COMMANDS.exportEntryDocument, { entryId, path, format });
+}
+
+// ---------- M4 §5.8：加密备份 ----------
+
+/** 用备份口令生成 `.sujianx`（弹保存框）。取消返回 null。 */
+export function createBackup(password: string): Promise<BackupSummaryDTO | null> {
+  return callCommand<BackupSummaryDTO | null>(COMMANDS.createBackup, { password });
+}
+
+/** 弹打开框选择 `.sujianx`；取消返回 null。 */
+export function pickRestorePath(): Promise<string | null> {
+  return callCommand<string | null>(COMMANDS.pickRestorePath);
+}
+
+/** 解密并 staging 预览（不落库）。口令错误 / 篡改在此步失败。 */
+export function previewRestore(path: string, password: string): Promise<RestorePreviewDTO> {
+  return callCommand<RestorePreviewDTO>(COMMANDS.previewRestore, { path, password });
+}
+
+/** 确认合并恢复（复用导入冲突策略 + 单事务回滚）。 */
+export function restoreBackup(
+  path: string,
+  password: string,
+  strategy: ImportStrategy,
+): Promise<ImportResultDTO> {
+  return callCommand<ImportResultDTO>(COMMANDS.restoreBackup, { path, password, strategy });
+}
+
+// ---------- M5 §5.9：应用锁 / 数据目录 / 快照 ----------
+
+/** 查询应用锁是否已开启。 */
+export function appLockStatus(): Promise<AppLockStatusDTO> {
+  return callCommand<AppLockStatusDTO>(COMMANDS.appLockStatus);
+}
+
+/** 设置 / 更换应用锁 PIN（4–8 位数字）。已开启时改 PIN 需 oldPin。 */
+export function appLockSet(pin: string, oldPin?: string | null): Promise<void> {
+  return callCommand<void>(COMMANDS.appLockSet, { pin, oldPin: oldPin ?? null });
+}
+
+/** 校验 PIN（未开启应用锁时恒为 true）。 */
+export function appLockVerify(pin: string): Promise<boolean> {
+  return callCommand<boolean>(COMMANDS.appLockVerify, { pin });
+}
+
+/** 关闭应用锁（需当前 PIN）。 */
+export function appLockDisable(pin: string): Promise<void> {
+  return callCommand<void>(COMMANDS.appLockDisable, { pin });
+}
+
+/** 数据目录信息。 */
+export function dataDirs(): Promise<DataDirsDTO> {
+  return callCommand<DataDirsDTO>(COMMANDS.dataDirs);
+}
+
+/** 用系统文件管理器打开应用数据目录。 */
+export function openDataDir(): Promise<void> {
+  return callCommand<void>(COMMANDS.openDataDir);
+}
+
+/** 创建本地一致性快照，返回路径。 */
+export function createSnapshot(label: string): Promise<string> {
+  return callCommand<string>(COMMANDS.createSnapshot, { label });
+}
+
+/** 列出本地快照文件路径。 */
+export function listSnapshots(): Promise<string[]> {
+  return callCommand<string[]>(COMMANDS.listSnapshots);
+}
+
+/** F10：清空所有数据（移入回收站，30 天可恢复），返回条目数。 */
+export function clearData(): Promise<number> {
+  return callCommand<number>(COMMANDS.clearData);
+}
+
+/** F12：彻底删除回收站中的某条目（不可恢复）。 */
+export function purgeEntry(id: string): Promise<void> {
+  return callCommand<void>(COMMANDS.purgeEntry, { id });
+}
+
+/** F7：列出冲突副本。 */
+export function listConflicts(): Promise<EntryDTO[]> {
+  return callCommand<EntryDTO[]>(COMMANDS.listConflicts);
+}
+
+/** F8：草稿键列表（`date:category`）。 */
+export function listDrafts(): Promise<string[]> {
+  return callCommand<string[]>(COMMANDS.listDrafts);
+}
+
+/** F19：上次成功备份信息。 */
+export function lastBackup(): Promise<LastBackupDTO | null> {
+  return callCommand<LastBackupDTO | null>(COMMANDS.lastBackup);
+}
+
+/** F11：把诊断包保存到用户选择的文件（弹保存框），返回真实路径或 null。 */
+export function saveDiagnostics(): Promise<string | null> {
+  return callCommand<string | null>(COMMANDS.saveDiagnostics);
 }

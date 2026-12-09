@@ -5,11 +5,11 @@ import { EditorController, type EditorSnapshotView } from "./controller";
 import { EntrySession } from "./persistence";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import {
-  importImage,
   importImageBytes,
+  importMediaFile,
   isTauri,
   normalizeError,
-  pickMediaFile,
+  pickMediaFileByKind,
 } from "../../ipc/client";
 import { Toolbar } from "./Toolbar";
 import "./editor.css";
@@ -28,6 +28,8 @@ export interface EditorProps {
 export interface EditorApi {
   /** 删除当前条目；返回是否真的删除了已存在的条目。 */
   remove: () => Promise<boolean>;
+  /** 当前条目的后端 id；未落库（尚未保存）时为空串。 */
+  currentId: () => string;
 }
 
 const INITIAL_SNAP: EditorSnapshotView = {
@@ -65,7 +67,14 @@ export default function Editor({
   const [ready, setReady] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const [linkOpen, setLinkOpen] = useState(false);
+  const [linkVal, setLinkVal] = useState("");
   const toast = useToast();
+
+  // 选区消失时收起内联链接输入。
+  useEffect(() => {
+    if (!snap.hasTextSelection) setLinkOpen(false);
+  }, [snap.hasTextSelection]);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -79,7 +88,7 @@ export default function Editor({
       try {
         const savedDoc = createOnMount ? await session.createLocal() : await session.open();
         if (disposed) return;
-        if (apiRef) apiRef.current = { remove: () => session.remove() };
+        if (apiRef) apiRef.current = { remove: () => session.remove(), currentId: () => session.id };
         const draft = createOnMount ? null : await session.takeDraft();
         if (disposed) return;
         // 仅当草稿比已保存版本更新时才用草稿（保存成功后已清除草稿，正常不会有陈旧草稿）。
@@ -153,6 +162,30 @@ export default function Editor({
   }, [snap.reading]);
 
   const ctrl = () => ctrlRef.current;
+
+  const insertMediaByKind = useCallback(
+    async (kind: "image" | "audio" | "video") => {
+      if (!isTauri()) {
+        toast("媒体导入需在应用内使用（npm run tauri dev）", "error");
+        return;
+      }
+      try {
+        const path = await pickMediaFileByKind(kind);
+        if (!path) return; // 取消
+        const asset = await importMediaFile(path, kind);
+        ctrlRef.current?.insertMedia(kind, {
+          mediaId: asset.id,
+          src: convertFileSrc(asset.path),
+          alt: "",
+        });
+        toast(kind === "image" ? "已插入图片" : kind === "audio" ? "已插入音频" : "已插入视频");
+      } catch {
+        toast("媒体导入失败", "error");
+      }
+    },
+    [toast],
+  );
+
   const saveLabel =
     snap.saveState === "saving"
       ? "正在保存"
@@ -162,7 +195,7 @@ export default function Editor({
           ? "未保存"
           : snap.saveState === "error"
             ? "保存失败"
-            : "已保存";
+            : "";
 
   const bubbleStyle = (() => {
     if (!snap.hasTextSelection || snap.composing || snap.reading || loadError) return null;
@@ -185,45 +218,6 @@ export default function Editor({
         aria-label="日记标题"
         onChange={(e) => onTitle(e.currentTarget.value)}
       />
-
-      {!loadError && (
-        <Toolbar
-          snap={snap}
-          toggleMark={(n) => ctrl()?.toggleMark(n)}
-          setParagraph={() => ctrl()?.setParagraph()}
-          setHeading={(l) => ctrl()?.setHeading(l)}
-          toggleBlockquote={() => ctrl()?.toggleBlockquote()}
-          toggleList={(o) => ctrl()?.toggleList(o)}
-          toggleCode={() => ctrl()?.toggleCode()}
-          insertHr={() => ctrl()?.insertHr()}
-          insertMedia={(kind, attrs) => {
-            ctrl()?.insertMedia(kind, attrs);
-            toast("已插入占位节点；媒体文件管线见 §5.6");
-          }}
-          insertImage={async () => {
-            if (!isTauri()) {
-              toast("图片导入需在应用内使用", "error");
-              return;
-            }
-            try {
-              const path = await pickMediaFile();
-              if (!path) return;
-              const asset = await importImage(path);
-              ctrl()?.insertMedia("image", {
-                mediaId: asset.id,
-                src: convertFileSrc(asset.path),
-                alt: "",
-              });
-              toast("已插入图片");
-            } catch {
-              toast("图片导入失败", "error");
-            }
-          }}
-          undo={() => ctrl()?.doUndo()}
-          redo={() => ctrl()?.doRedo()}
-          toggleReading={toggleReading}
-        />
-      )}
 
       <div
         className="sj-ed-surface"
@@ -262,16 +256,53 @@ export default function Editor({
             <button type="button" aria-label="高亮" onClick={() => ctrl()?.toggleMark("highlight")}>
               <Icon name="quote" size={16} />
             </button>
-            <button
-              type="button"
-              aria-label="链接"
-              onClick={() => {
-                const url = window.prompt("链接地址");
-                if (url) ctrl()?.setLink(url);
-              }}
-            >
-              <Icon name="link" size={16} />
-            </button>
+            {linkOpen ? (
+              <form
+                className="sj-bubble-link"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const url = linkVal.trim();
+                  if (url) ctrl()?.setLink(url);
+                  setLinkOpen(false);
+                  setLinkVal("");
+                }}
+              >
+                <input
+                  className="sj-bubble-link__input"
+                  autoFocus
+                  type="url"
+                  inputMode="url"
+                  aria-label="链接地址"
+                  placeholder="https://"
+                  value={linkVal}
+                  onChange={(e) => setLinkVal(e.currentTarget.value)}
+                />
+                <button type="submit" aria-label="确定链接">
+                  <Icon name="check" size={16} />
+                </button>
+                <button
+                  type="button"
+                  aria-label="移除链接"
+                  onClick={() => {
+                    ctrl()?.removeLink();
+                    setLinkOpen(false);
+                  }}
+                >
+                  <Icon name="link" size={16} />
+                </button>
+              </form>
+            ) : (
+              <button
+                type="button"
+                aria-label="链接"
+                onClick={() => {
+                  setLinkVal("");
+                  setLinkOpen(true);
+                }}
+              >
+                <Icon name="link" size={16} />
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -280,6 +311,27 @@ export default function Editor({
         <span className="sj-note">{snap.composing ? "输入中…" : `约 ${snap.wordCount} 字`}</span>
         <span className={`sj-save sj-save--${snap.saveState}`}>{saveLabel}</span>
       </div>
+
+      {!loadError && (
+        <Toolbar
+          snap={snap}
+          toggleMark={(n) => ctrl()?.toggleMark(n)}
+          setParagraph={() => ctrl()?.setParagraph()}
+          setHeading={(l) => ctrl()?.setHeading(l)}
+          toggleBlockquote={() => ctrl()?.toggleBlockquote()}
+          toggleList={(o) => ctrl()?.toggleList(o)}
+          toggleCode={() => ctrl()?.toggleCode()}
+          clearMarks={() => ctrl()?.clearMarks()}
+          toggleColor={(c) => ctrl()?.toggleColor(c)}
+          insertHr={() => ctrl()?.insertHr()}
+          insertImage={() => insertMediaByKind("image")}
+          insertAudio={() => insertMediaByKind("audio")}
+          insertVideo={() => insertMediaByKind("video")}
+          undo={() => ctrl()?.doUndo()}
+          redo={() => ctrl()?.doRedo()}
+          toggleReading={toggleReading}
+        />
+      )}
     </div>
   );
 }

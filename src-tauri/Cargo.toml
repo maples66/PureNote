@@ -18,7 +18,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["protocol-asset"] }
 tauri-plugin-opener = "2"
 tauri-plugin-dialog = "2"
 serde = { version = "1", features = ["derive"] }
@@ -29,6 +29,16 @@ rusqlite = { version = "0.32", features = ["bundled"] }
 chrono = "0.4"
 uuid = { version = "1", features = ["v4", "serde"] }
 sha2 = "0.10"
+# 纯 Rust deflate，避免依赖系统 zlib，跨设备/交叉编译稳定。
+zip = { version = "2", default-features = false, features = ["deflate"] }
+# M4 加密备份：仅用经审查的 RustCrypto 标准实现，禁止自研密码学原语（§4-F / §6.4）。
+argon2 = "0.5"
+hkdf = "0.12"
+aes-gcm = "0.10"
+hmac = "0.12"
+sha1 = "0.10"
+rand = "0.8"
+base64 = "0.22"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "registry"] }

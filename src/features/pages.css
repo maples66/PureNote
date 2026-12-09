@@ -62,12 +62,13 @@
   gap: 8px;
 }
 .sj-ed-epigraph {
-  margin: 6px 0 10px;
-  text-align: left;
+  margin: 6px 0 16px;
+  text-align: center;
   font-family: var(--sj-font-title);
-  font-size: 30px;
-  line-height: 1.5;
-  letter-spacing: 3px;
+  font-size: clamp(26px, 3vw, 34px);
+  line-height: 1.4;
+  letter-spacing: 2px;
+  color: var(--sj-ink-2);
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -145,6 +146,10 @@
   grid-template-columns: repeat(7, 1fr);
   gap: 5px;
 }
+/* A5：行包装器用 display:contents，既提供 grid 语义又不破坏 7 列布局 */
+.sj-cal-row {
+  display: contents;
+}
 .sj-cal-weekday {
   text-align: center;
   color: var(--sj-ink-3);
@@ -219,6 +224,30 @@
 .sj-trash-row:last-child {
   border-bottom: 0;
 }
+.sj-trash-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.sj-cat-del--danger {
+  color: var(--sj-danger);
+}
+
+/* 导入确认（§5.7 数据导入）：仅布局，颜色/圆角沿用设计 token */
+.sj-import-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 14px;
+  color: var(--sj-ink);
+}
+.sj-import-strategy {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--sj-ink-2);
+}
 
 /* 日历色点 */
 .sj-daydots {
@@ -278,6 +307,13 @@
   place-items: center;
   color: var(--sj-ink-3);
   border: var(--sj-border);
+  overflow: hidden;
+}
+.sj-tl-cover__img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 .sj-tl-meta {
   display: flex;
@@ -393,6 +429,18 @@
 .sj-set-row small {
   color: var(--sj-ink-3);
   font-size: 12px;
+}
+/* L11：设置行控件列允许收缩，长路径换行，避免溢出压到说明列 */
+.sj-set-row > div {
+  min-width: 0;
+}
+.sj-import-strategy {
+  min-width: 0;
+}
+.sj-import-strategy .sj-note {
+  word-break: break-all;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
 }
 .sj-cat-list {
   display: flex;

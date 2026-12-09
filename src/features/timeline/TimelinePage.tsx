@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Chip, EmptyState } from "../../components";
 import { isTauri, timelinePage } from "../../ipc/client";
 import type { TimelineEntryDTO } from "../../ipc/types";
-import { CATEGORIES } from "../types";
+import { labelOf, useCategories } from "../useCategories";
 import type { PageProps } from "../types";
 import DayCard from "./DayCard";
 import VirtualList from "./VirtualList";
@@ -18,6 +18,7 @@ type Row =
 
 /** 时间轴：按年/月倒序分组、同日多分类卡片内切换；定高虚拟滚动 + 触底加载。 */
 export default function TimelinePage({ onNavigate }: PageProps) {
+  const categories = useCategories();
   const [filter, setFilter] = useState("all");
   const [entries, setEntries] = useState<TimelineEntryDTO[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
@@ -46,8 +47,9 @@ export default function TimelinePage({ onNavigate }: PageProps) {
   }, [load]);
 
   const rows = useMemo<Row[]>(() => {
+    const shown = filter === "all" ? entries : entries.filter((e) => e.categoryKey === filter);
     const out: Row[] = [];
-    for (const g of groupTimelineEntries(entries)) {
+    for (const g of groupTimelineEntries(shown)) {
       out.push({
         key: `h-${g.year}-${g.month}`,
         kind: "head",
@@ -58,12 +60,24 @@ export default function TimelinePage({ onNavigate }: PageProps) {
       }
     }
     return out;
-  }, [entries]);
+  }, [entries, filter]);
 
-  const renderRow = useCallback((row: Row) => {
-    if (row.kind === "head") return <div className="sj-tl-group-head">{row.label}</div>;
-    return <DayCard date={row.day.date} items={row.day.items} />;
-  }, []);
+  const renderRow = useCallback(
+    (row: Row) => {
+      if (row.kind === "head") return <div className="sj-tl-group-head">{row.label}</div>;
+      return (
+        <DayCard
+          date={row.day.date}
+          items={row.day.items}
+          catLabel={(k) => labelOf(categories, k)}
+          onOpen={(it) =>
+            onNavigate("write", { date: row.day.date, category: it.categoryKey, entryId: it.id })
+          }
+        />
+      );
+    },
+    [onNavigate, categories],
+  );
 
   return (
     <section className="sj-page sj-page--timeline">
@@ -74,7 +88,7 @@ export default function TimelinePage({ onNavigate }: PageProps) {
         <Chip active={filter === "all"} onClick={() => setFilter("all")}>
           全部
         </Chip>
-        {CATEGORIES.map((c) => (
+        {categories.map((c) => (
           <Chip
             key={c.key}
             dot={c.color}

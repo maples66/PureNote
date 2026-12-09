@@ -43,6 +43,10 @@ pub enum AppError {
     #[error("validation: {0}")]
     Validation(&'static str),
 
+    /// 携带动态明细的校验错误（明细仅入日志；IPC 文案同 `Validation`）。
+    #[error("validation: {0}")]
+    ValidationMsg(String),
+
     #[error("unauthorized")]
     Unauthorized,
 
@@ -60,6 +64,7 @@ impl AppError {
             AppError::NotFound { .. } => ErrorCode::NotFound,
             AppError::Conflict(..) => ErrorCode::Conflict,
             AppError::Validation(..) => ErrorCode::Validation,
+            AppError::ValidationMsg(..) => ErrorCode::Validation,
             AppError::Unauthorized => ErrorCode::Unauthorized,
             AppError::Offline => ErrorCode::Offline,
             AppError::Internal(..) => ErrorCode::Internal,
@@ -72,6 +77,7 @@ impl AppError {
             AppError::NotFound { .. } => "内容不存在。".to_string(),
             AppError::Conflict(..) => "已存在同类记录，操作被拒绝。".to_string(),
             AppError::Validation(..) => "输入不符合要求。".to_string(),
+            AppError::ValidationMsg(..) => "数据包校验未通过，请确认文件完整且来自素笺导出。".to_string(),
             AppError::Unauthorized => "需要解锁后才能继续。".to_string(),
             AppError::Offline => "当前离线，请在联网后重试。".to_string(),
             // 内部错误：原始原因仅用于本地日志，对 IPC 只给通用文案。
