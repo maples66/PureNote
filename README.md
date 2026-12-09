@@ -59,7 +59,7 @@ src-tauri/
 ## 设计基线
 
 视觉规则见交付包 `docs/design-spec-v2.0.md`；工程规则见 `docs/implementation-plan-v2.0.md`。
-`prototype/sujian-ui-template.html` 仅为视觉示意，须用真实业务组件替换，不得当作已完成功能。
+`docs/prototype/sujian-ui-template.html` 仅为视觉示意，须用真实业务组件替换，不得当作已完成功能。
 
 ## 当前状态与后续
 
