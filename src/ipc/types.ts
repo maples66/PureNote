@@ -1,0 +1,67 @@
+/**
+ * IPC 类型契约：前端与 Rust 后端共享 DTO 与错误码。
+ *
+ * 唯一事实来源在 Rust 侧 `src-tauri/src/error.rs`（ErrorCode）与
+ * `src-tauri/src/commands.rs`（各命令返回负载）。此处必须与之逐一对应，
+ * 新增 / 改名要同时改两端，否则视为破坏 IPC 契约。
+ */
+
+/** 后端 `ErrorCode` 的稳定字符串编码（SCREAMING_SNAKE_CASE）。 */
+export const ERROR_CODES = [
+  "NOT_FOUND",
+  "CONFLICT",
+  "VALIDATION",
+  "UNAUTHORIZED",
+  "OFFLINE",
+  "INTERNAL",
+] as const;
+
+export type ErrorCode = (typeof ERROR_CODES)[number];
+
+/** IPC 失败时后端序列化的负载。`message` 为面向用户的安全文案。 */
+export interface IPCErrorPayload {
+  code: ErrorCode;
+  message: string;
+}
+
+/** 归一化后的前端错误对象，附带原始值便于本地调试。 */
+export interface IPCError extends IPCErrorPayload {
+  cause: unknown;
+}
+
+/** `ping` 命令返回负载，对应 Rust `PingResponse`（camelCase）。 */
+export interface PingResponse {
+  server: string;
+  version: string;
+  ready: boolean;
+  timestamp: number;
+}
+
+/** 诊断包负载，对应 Rust `DiagnosticsBundle`（camelCase）。绝不含日记正文/密钥。 */
+export interface DiagnosticsBundle {
+  appName: string;
+  appVersion: string;
+  platform: string;
+  arch: string;
+  generatedAtMs: number;
+  defaultLogLevel: string;
+  privacy: {
+    backupEnabled: boolean;
+    realtimeSync: boolean;
+    telemetry: boolean;
+    appLockEnabled: boolean;
+  };
+  environmentNote: string;
+}
+
+/** 命令名常量，集中管理避免拼写漂移。 */
+export const COMMANDS = {
+  ping: "ping",
+  demoNotFound: "demo_not_found",
+  collectDiagnostics: "collect_diagnostics",
+} as const;
+
+/** 判断任意值是否为受支持的错误码。 */
+export function isErrorCode(value: unknown): value is ErrorCode {
+  return typeof value === "string" && (ERROR_CODES as readonly string[]).includes(value);
+}

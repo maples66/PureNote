@@ -1,0 +1,78 @@
+/*
+ * 基础样式与全局规范：reset、排版、焦点环、减少动态。
+ * 组件级样式就近放在各自组件目录，颜色/尺寸只用 tokens.css 的变量。
+ */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--sj-canvas);
+  color: var(--sj-ink);
+  font-family: var(--sj-font-ui);
+  font-size: 14px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6,
+p,
+figure {
+  margin: 0;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+input,
+textarea,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+a {
+  color: inherit;
+}
+
+/* 统一焦点环，键盘可达 */
+:focus-visible {
+  outline: 2px solid var(--sj-focus);
+  outline-offset: 2px;
+  border-radius: var(--sj-radius-control);
+}
+
+::selection {
+  background: var(--sj-accent-soft);
+  color: var(--sj-ink);
+}
+
+/* 尊重系统「减少动态效果」 */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

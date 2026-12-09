@@ -1,0 +1,46 @@
+/* 编辑器页面专有样式。 */
+.sj-cat-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  display: inline-block;
+}
+.sj-tool-text {
+  height: var(--sj-control-h-desktop);
+  min-width: var(--sj-control-h-desktop);
+  border-radius: var(--sj-radius-control);
+  color: var(--sj-ink-2);
+  font-weight: 700;
+  font-family: var(--sj-font-title);
+}
+.sj-tool-text:hover {
+  background: var(--sj-surface-2);
+  color: var(--sj-ink);
+}
+.sj-ed-tool-divider {
+  width: 1px;
+  height: 20px;
+  background: var(--sj-line);
+  margin: 0 5px;
+}
+.sj-insert-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+.sj-insert-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 16px 8px;
+  border: var(--sj-border);
+  border-radius: var(--sj-radius-container);
+  background: var(--sj-surface);
+  color: var(--sj-ink-2);
+  font-size: 12px;
+}
+.sj-insert-item:hover {
+  background: var(--sj-surface-2);
+  color: var(--sj-ink);
+}

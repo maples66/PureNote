@@ -1,0 +1,112 @@
+//! 诊断包导出。
+//!
+//! 只收集**安全的运行环境元信息**，绝不包含日记正文、标题、媒体内容或任何密钥/口令。
+//! 前端拿到 JSON 后触发本地下载；文件命名不含用户内容。
+
+use serde::Serialize;
+
+use crate::logging;
+
+/// 隐私与能力开关快照（仅布尔，不含目标地址等敏感值）。
+/// 默认全部关闭，与「本地优先 / 未授权不发起网络」一致。
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PrivacyFlags {
+    pub backup_enabled: bool,
+    pub realtime_sync: bool,
+    pub telemetry: bool,
+    pub app_lock_enabled: bool,
+}
+
+/// 诊断包负载。字段固定且白名单化。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiagnosticsBundle {
+    pub app_name: String,
+    pub app_version: String,
+    pub platform: &'static str,
+    pub arch: &'static str,
+    pub generated_at_ms: i64,
+    pub default_log_level: &'static str,
+    pub privacy: PrivacyFlags,
+    /// 附加环境说明；进入前一律经 `logging::redact`。
+    pub environment_note: String,
+}
+
+/// 组装诊断包（纯函数，便于测试）。
+pub fn base_bundle(generated_at_ms: i64, environment_note: &str) -> DiagnosticsBundle {
+    DiagnosticsBundle {
+        app_name: "素笺".to_string(),
+        app_version: env!("CARGO_PKG_VERSION").to_string(),
+        platform: std::env::consts::OS,
+        arch: std::env::consts::ARCH,
+        generated_at_ms,
+        default_log_level: "info",
+        privacy: PrivacyFlags::default(),
+        // 任何自由文本都先脱敏再入包。
+        environment_note: logging::redact(environment_note),
+    }
+}
+
+/// IPC 命令：返回诊断包 JSON，由前端负责保存为文件。
+#[tauri::command]
+pub fn collect_diagnostics() -> Result<DiagnosticsBundle, crate::error::AppError> {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|e| crate::error::AppError::Internal(format!("clock error: {e}")))?
+        .as_millis() as i64;
+    let note = format!(
+        "rust {} / os {} / arch {}",
+        rustc_version_note(),
+        std::env::consts::OS,
+        std::env::consts::ARCH
+    );
+    Ok(base_bundle(now, &note))
+}
+
+fn rustc_version_note() -> &'static str {
+    // 不嵌入完整工具链路径，避免泄露本地用户名。
+    "stable"
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bundle_redacts_free_text() {
+        let b = base_bundle(
+            1_700_000_000_000,
+            "path C:\\Users\\me failed token=abc password=hunter2",
+        );
+        let json = serde_json::to_string(&b).unwrap();
+        assert!(!json.contains("hunter2"));
+        assert!(!json.contains("abc "));
+        assert!(json.contains("***"));
+    }
+
+    #[test]
+    fn bundle_contains_no_user_content_keys() {
+        let b = base_bundle(0, "ok");
+        let json = serde_json::to_string(&b).unwrap();
+        for banned in [
+            "\"body\"",
+            "\"text\"",
+            "\"content\"",
+            "\"password\"",
+            "\"token\"",
+            "\"diary\"",
+        ] {
+            assert!(
+                !json.contains(banned),
+                "diagnostics must not carry {banned}"
+            );
+        }
+    }
+
+    #[test]
+    fn defaults_are_local_only() {
+        let p = PrivacyFlags::default();
+        assert!(!p.backup_enabled && !p.telemetry && !p.realtime_sync);
+    }
+}

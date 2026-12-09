@@ -1,0 +1,108 @@
+/*
+ * 素笺设计令牌 —— 唯一视觉事实来源。
+ * 数值严格取自 docs/design-spec-v2.0.md §2 色彩 / §2.3 分类色 / §2.4 字体 / §3.4 间距形状。
+ * 业务页面禁止散落硬编码颜色、圆角、阴影，一律引用本文件变量。
+ */
+:root {
+  /* 色彩 (Light) */
+  --sj-canvas: #f7f5f0; /* 应用最底层暖纸色 */
+  --sj-surface: #fcfbf8; /* 编辑器/主要内容表面 */
+  --sj-surface-2: #f1eee7; /* hover、次级区域 */
+  --sj-ink: #292722; /* 正文、标题 */
+  --sj-ink-2: #6f6a60; /* 日期、辅助文字 */
+  --sj-ink-3: #969084; /* 占位、禁用 */
+  --sj-line: #e5e0d6; /* 分隔线、描边 */
+  --sj-line-strong: #d4cec2; /* 输入框、强调边界 */
+  --sj-accent: #a94e3b; /* 主强调、选中标记（朱砂） */
+  --sj-accent-hover: #8f3f30;
+  --sj-accent-soft: #f3e8e2; /* 柔和强调底 */
+  --sj-danger: #b94b43;
+  --sj-success: #55785c;
+  --sj-focus: #9c6a55;
+
+  /* 分类色 */
+  --sj-cat-work: #647fa4;
+  --sj-cat-life: #789477;
+  --sj-cat-study: #b18a4a;
+  --sj-cat-mood: #a27e9b;
+  --sj-cat-travel: #4f8d8b;
+  --sj-cat-custom: #8b857a;
+
+  /* 字体 */
+  --sj-font-ui: "Segoe UI", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+  --sj-font-body: var(--sj-font-ui);
+  --sj-font-kai: "LXGW WenKai", "KaiTi", "Microsoft YaHei", serif;
+  --sj-font-title: Georgia, "Microsoft YaHei", serif;
+  --sj-font-mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+
+  /* 间距（4px 基础单位） */
+  --sj-space-1: 4px;
+  --sj-space-2: 8px;
+  --sj-space-3: 12px;
+  --sj-space-4: 16px;
+  --sj-space-5: 20px;
+  --sj-space-6: 24px;
+  --sj-space-8: 32px;
+  --sj-space-10: 40px;
+  --sj-space-12: 48px;
+  --sj-space-16: 64px;
+
+  /* 形状 */
+  --sj-radius-control: 8px; /* 控件 */
+  --sj-radius-container: 10px; /* 小型容器 */
+  --sj-radius-dialog: 12px;
+  --sj-radius-sheet: 16px; /* 仅顶部 */
+  --sj-border: 1px solid var(--sj-line);
+  --sj-shadow-float: 0 12px 36px rgba(32, 28, 20, 0.12); /* 仅浮层 */
+
+  /* 控件尺寸 */
+  --sj-control-h-desktop: 36px;
+  --sj-control-h-mobile: 44px;
+  --sj-input-h-desktop: 40px;
+  --sj-input-h-mobile: 44px;
+
+  /* 布局 */
+  --sj-content-max: 720px; /* 正文最大宽度 */
+  --sj-sidebar-w: 220px;
+  --sj-sidebar-w-collapsed: 72px;
+}
+
+/* 深色 */
+[data-theme="dark"] {
+  --sj-canvas: #171816;
+  --sj-surface: #20211e;
+  --sj-surface-2: #292a26;
+  --sj-ink: #eae6dc;
+  --sj-ink-2: #b0aa9e;
+  --sj-ink-3: #817c72;
+  --sj-line: #363731;
+  --sj-line-strong: #4a4a42;
+  --sj-accent: #d17b65;
+  --sj-accent-hover: #e08b74;
+  --sj-accent-soft: #3a2924;
+  --sj-danger: #e07a70;
+  --sj-success: #91b18f;
+  --sj-focus: #d49a82;
+  --sj-shadow-float: 0 12px 36px rgba(0, 0, 0, 0.28);
+}
+
+/* 跟随系统：未显式设置 data-theme 时，按系统偏好在 <html> 上应用深色 */
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme="light"]):not([data-theme="dark"]) {
+    --sj-canvas: #171816;
+    --sj-surface: #20211e;
+    --sj-surface-2: #292a26;
+    --sj-ink: #eae6dc;
+    --sj-ink-2: #b0aa9e;
+    --sj-ink-3: #817c72;
+    --sj-line: #363731;
+    --sj-line-strong: #4a4a42;
+    --sj-accent: #d17b65;
+    --sj-accent-hover: #e08b74;
+    --sj-accent-soft: #3a2924;
+    --sj-danger: #e07a70;
+    --sj-success: #91b18f;
+    --sj-focus: #d49a82;
+    --sj-shadow-float: 0 12px 36px rgba(0, 0, 0, 0.28);
+  }
+}

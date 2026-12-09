@@ -1,0 +1,163 @@
+/* 浮层样式：遮罩 + Sheet(底部抽屉) / Dialog(居中) / Popover / Toast。阴影仅用于浮层。 */
+.sj-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(20, 18, 14, 0.42);
+  display: flex;
+  z-index: 50;
+}
+.sj-overlay--center {
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+/* Sheet：移动端底部抽屉 */
+.sj-sheet {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: var(--sj-surface);
+  border-radius: var(--sj-radius-sheet) var(--sj-radius-sheet) 0 0;
+  box-shadow: var(--sj-shadow-float);
+  max-height: 80vh;
+  display: flex;
+  flex-direction: column;
+  outline: none;
+  animation: sj-sheet-in 220ms ease-out;
+}
+.sj-sheet__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  border-bottom: var(--sj-border);
+}
+.sj-sheet__title {
+  font-size: 16px;
+  font-weight: 600;
+}
+.sj-sheet__body {
+  padding: 16px;
+  overflow: auto;
+}
+@keyframes sj-sheet-in {
+  from {
+    transform: translateY(24px);
+    opacity: 0.6;
+  }
+}
+
+/* Dialog：桌面居中 */
+.sj-dialog {
+  background: var(--sj-surface);
+  border: var(--sj-border);
+  border-radius: var(--sj-radius-dialog);
+  box-shadow: var(--sj-shadow-float);
+  width: min(440px, 100%);
+  outline: none;
+}
+.sj-dialog__head {
+  padding: 20px 20px 6px;
+}
+.sj-dialog__title {
+  font-size: 17px;
+  font-weight: 600;
+}
+.sj-dialog__desc {
+  margin-top: 6px;
+  color: var(--sj-ink-2);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.sj-dialog__body {
+  padding: 12px 20px;
+}
+.sj-dialog__footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 14px 20px 20px;
+}
+
+/* Popover */
+.sj-pop {
+  position: relative;
+  display: inline-flex;
+}
+.sj-pop__trigger {
+  width: var(--sj-control-h-desktop);
+  height: var(--sj-control-h-desktop);
+  border-radius: var(--sj-radius-control);
+  display: grid;
+  place-items: center;
+  color: var(--sj-ink-2);
+}
+.sj-pop__trigger:hover {
+  background: var(--sj-surface-2);
+  color: var(--sj-ink);
+}
+.sj-pop__panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  min-width: 180px;
+  background: var(--sj-surface);
+  border: var(--sj-border);
+  border-radius: var(--sj-radius-container);
+  box-shadow: var(--sj-shadow-float);
+  padding: 6px;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+}
+.sj-pop__panel--end {
+  right: 0;
+}
+.sj-pop__panel--start {
+  left: 0;
+}
+.sj-pop__item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: 7px;
+  color: var(--sj-ink);
+  font-size: 14px;
+  text-align: left;
+}
+.sj-pop__item:hover {
+  background: var(--sj-surface-2);
+}
+.sj-pop__item--danger {
+  color: var(--sj-danger);
+}
+
+/* Toast */
+.sj-toast-host {
+  position: fixed;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  z-index: 60;
+}
+.sj-toast {
+  background: var(--sj-ink);
+  color: var(--sj-surface);
+  padding: 10px 16px;
+  border-radius: var(--sj-radius-control);
+  box-shadow: var(--sj-shadow-float);
+  font-size: 13px;
+}
+.sj-toast--error {
+  background: var(--sj-danger);
+  color: #fff;
+}
+.sj-toast--success {
+  background: var(--sj-success);
+  color: #fff;
+}
