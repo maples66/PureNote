@@ -61,7 +61,7 @@ impl Db {
             .chars()
             .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
             .collect();
-        let dest = dir.join(format!("sujian-{}-{}.db", time::now_ms(), safe_label));
+        let dest = dir.join(format!("purenote-{}-{}.db", time::now_ms(), safe_label));
         let dest_str = dest
             .to_str()
             .ok_or(AppError::Internal("snapshot path invalid".into()))?
@@ -116,7 +116,7 @@ mod tests {
 
     fn temp_dir(tag: &str) -> PathBuf {
         let mut p = std::env::temp_dir();
-        p.push(format!("sujian-test-{tag}-{}", std::process::id()));
+        p.push(format!("purenote-test-{tag}-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&p);
         p
     }
@@ -145,7 +145,7 @@ mod tests {
         let dir = temp_dir("label");
         let snap = db.snapshot(&dir, "../evil x").unwrap();
         let name = snap.file_name().unwrap().to_string_lossy().to_string();
-        assert!(name.starts_with("sujian-"));
+        assert!(name.starts_with("purenote-"));
         assert!(!name.contains("evil") || !name.contains('/'));
         assert!(!name.contains(".."));
         let _ = std::fs::remove_dir_all(&dir);

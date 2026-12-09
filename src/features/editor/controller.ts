@@ -118,7 +118,7 @@ export class EditorController {
 
   private corePlugins(): Plugin[] {
     const appPlugin = new Plugin({
-      key: new PluginKey("sujian-editor"),
+      key: new PluginKey("purenote-editor"),
       props: {
         handleDOMEvents: {
           compositionstart: () => {

@@ -22,7 +22,7 @@ use crate::db::Db;
 /// 初始化日志。默认级别 `info`，可用环境变量 `RUST_LOG` 覆盖。
 fn init_logging() {
     let filter = tracing_subscriber::EnvFilter::try_from_default_env()
-        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info,sujian_lib=debug"));
+        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info,purenote_lib=debug"));
     let _ = tracing_subscriber::registry()
         .with(filter)
         .with(tracing_subscriber::fmt::layer().compact())
@@ -39,7 +39,7 @@ pub fn run() {
         .setup(|app| {
             // 打开本地 SQLite（首要数据源），执行迁移。
             let data_dir = app.path().app_data_dir()?;
-            let db = Db::open(&data_dir.join("sujian.db"))?;
+            let db = Db::open(&data_dir.join("purenote.db"))?;
             app.manage(db);
             Ok(())
         })
@@ -79,5 +79,5 @@ pub fn run() {
             diagnostics::collect_diagnostics
         ])
         .run(tauri::generate_context!())
-        .expect("error while running sujian application");
+        .expect("error while running purenote application");
 }

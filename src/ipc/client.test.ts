@@ -67,7 +67,7 @@ describe("诊断包文件名", () => {
       environmentNote: "rust stable",
     } satisfies DiagnosticsBundle;
     const name = diagnosticsFileName(bundle, new Date("2026-12-09T10:00:00Z"));
-    expect(name.startsWith("sujian-diagnostics-windows-")).toBe(true);
+    expect(name.startsWith("purenote-diagnostics-windows-")).toBe(true);
     expect(name.endsWith(".json")).toBe(true);
     expect(name).not.toContain("素笺");
   });

@@ -5,7 +5,7 @@ import { Decoration, DecorationSet } from "prosemirror-view";
  * 空文档占位提示：光标进入编辑区、或已有内容时自动隐藏，避免把提示当正文、
  * 也保证点击后光标顶格（占位不是可编辑文本）。
  */
-export const placeholderKey = new PluginKey("sujian-placeholder");
+export const placeholderKey = new PluginKey("purenote-placeholder");
 
 function build(state: EditorState, text: string): DecorationSet {
   const first = state.doc.firstChild;

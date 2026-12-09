@@ -1,8 +1,8 @@
 [package]
-name = "sujian"
+name = "purenote"
 version = "0.1.0"
-description = "素笺 Sujian — 本地优先的私人日记应用"
-authors = ["sujian"]
+description = "素笺 PureNote — 本地优先的私人日记应用"
+authors = ["purenote"]
 edition = "2021"
 rust-version = "1.77"
 
@@ -11,7 +11,7 @@ rust-version = "1.77"
 [lib]
 # The `_lib` suffix is required so the lib name is unique and does not
 # conflict with the binary name (see rust-lang/cargo#8519).
-name = "sujian_lib"
+name = "purenote_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

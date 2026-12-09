@@ -14,7 +14,7 @@ test("输入正文 → 字数更新 → 800ms 后自动保存", async ({ page })
   await expect
     .poll(
       async () =>
-        page.evaluate(() => Object.keys(localStorage).some((k) => k.startsWith("sujian:entry:"))),
+        page.evaluate(() => Object.keys(localStorage).some((k) => k.startsWith("purenote:entry:"))),
       { timeout: 5000 },
     )
     .toBe(true);

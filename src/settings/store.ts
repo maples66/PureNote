@@ -11,7 +11,7 @@ export interface UserSettings {
   autoStart: boolean;
 }
 
-const KEY = "sujian:settings";
+const KEY = "purenote:settings";
 export const DEFAULTS: UserSettings = {
   themeMode: "system",
   paperTexture: true,

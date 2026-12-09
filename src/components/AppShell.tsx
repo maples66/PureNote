@@ -57,7 +57,7 @@ export default function AppShell({
           <span className="sj-brand-mark" aria-hidden />
           <span className="sj-brand-text">
             <span className="sj-brand-name">素笺</span>
-            <span className="sj-brand-sub">SUJIAN · DIARY</span>
+            <span className="sj-brand-sub">PURENOTE · DIARY</span>
           </span>
         </div>
 

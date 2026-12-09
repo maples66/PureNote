@@ -1,4 +1,4 @@
-# 素笺 Sujian · 应用工程
+# 素笺 PureNote · 应用工程
 
 Tauri 2 + React 19 + TypeScript + Rust + SQLite 的私人日记应用。本目录是当前工作副本，
 对应《开发实施计划 v2.0》的 **M1 工程底座（§5.1）已完成脚手架** 阶段。

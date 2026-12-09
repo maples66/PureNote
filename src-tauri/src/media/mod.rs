@@ -450,7 +450,7 @@ mod tests {
     #[test]
     fn import_dedupes_by_sha() {
         let c = conn();
-        let dir = std::env::temp_dir().join(format!("sujian-media-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("purenote-media-{}", std::process::id()));
         let img = png(640, 480);
         let a1 = import_image(&c, &dir, &img).unwrap();
         let a2 = import_image(&c, &dir, &img).unwrap();
@@ -466,7 +466,7 @@ mod tests {
     #[test]
     fn gc_respects_undo_window() {
         let c = conn();
-        let dir = std::env::temp_dir().join(format!("sujian-gc-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("purenote-gc-{}", std::process::id()));
         let a = import_image(&c, &dir, &png(320, 240)).unwrap();
         let file = PathBuf::from(&a.path);
         assert!(file.exists());
@@ -482,7 +482,7 @@ mod tests {
     #[test]
     fn sweep_orphans_removes_untracked_files() {
         let c = conn();
-        let dir = std::env::temp_dir().join(format!("sujian-orphan-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("purenote-orphan-{}", std::process::id()));
         let a = import_image(&c, &dir, &png(200, 200)).unwrap();
         let tracked = PathBuf::from(&a.path);
         // 造一个孤儿文件（合法 sha 命名，但 DB 无记录）

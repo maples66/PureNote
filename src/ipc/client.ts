@@ -74,10 +74,10 @@ export function collectDiagnostics(): Promise<DiagnosticsBundle> {
   return callCommand<DiagnosticsBundle>(COMMANDS.collectDiagnostics);
 }
 
-/** 生成不含用户内容的诊断文件名：sujian-diagnostics-<platform>-<时间戳>.json */
+/** 生成不含用户内容的诊断文件名：purenote-diagnostics-<platform>-<时间戳>.json */
 export function diagnosticsFileName(bundle: DiagnosticsBundle, now = new Date()): string {
   const ts = now.toISOString().replace(/[:.]/g, "-");
-  return `sujian-diagnostics-${bundle.platform}-${ts}.json`;
+  return `purenote-diagnostics-${bundle.platform}-${ts}.json`;
 }
 
 /** 触发浏览器/WebView 本地下载。 */

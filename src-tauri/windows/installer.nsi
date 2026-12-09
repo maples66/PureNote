@@ -1,4 +1,4 @@
-﻿; 素笺 Sujian —— 定制 Windows NSIS 安装脚本
+﻿; 素笺 PureNote —— 定制 Windows NSIS 安装脚本
 ; 用 MUI 组件页（Section）呈现可勾选项，最稳妥：
 ;   · 素笺主程序（必选）
 ;   · 创建桌面快捷方式（默认勾选）
@@ -10,9 +10,9 @@ Unicode true
   !define VERSION "0.1.0"
 !endif
 !define PRODUCT "素笺"
-!define PRODUCT_EN "Sujian"
-!define PUBLISHER "Sujian"
-!define MAINBINARYNAME "sujian"
+!define PRODUCT_EN "PureNote"
+!define PUBLISHER "PureNote"
+!define MAINBINARYNAME "purenote"
 !define UNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${PRODUCT_EN}"
 !define RUNKEY "Software\Microsoft\Windows\CurrentVersion\Run"
 
@@ -25,7 +25,7 @@ Name "${PRODUCT} ${VERSION}"
 !ifdef OUT
   OutFile "${OUT}"
 !else
-  OutFile "sujian-setup.exe"
+  OutFile "purenote-setup.exe"
 !endif
 InstallDir "$LOCALAPPDATA\Programs\${PRODUCT_EN}"
 InstallDirRegKey HKCU "${UNINSTKEY}" "InstallLocation"

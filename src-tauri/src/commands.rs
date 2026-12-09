@@ -38,7 +38,7 @@ pub fn ping() -> Result<PingResponse, AppError> {
         .as_millis() as i64;
 
     Ok(PingResponse {
-        server: "sujian-core".to_string(),
+        server: "purenote-core".to_string(),
         version: env!("CARGO_PKG_VERSION").to_string(),
         ready: true,
         timestamp,
@@ -344,7 +344,7 @@ mod tests {
     #[test]
     fn ping_returns_ready_payload() {
         let res = ping().expect("ping should succeed");
-        assert_eq!(res.server, "sujian-core");
+        assert_eq!(res.server, "purenote-core");
         assert!(res.ready);
         assert!(res.timestamp > 0);
     }

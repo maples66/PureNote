@@ -11,7 +11,7 @@ import {
 } from "../../ipc/client";
 import { docFromJson, emptyDoc, type EditorSnapshot } from "./serialize";
 
-const lsEntryKey = (date: string, cat: string) => `sujian:entry:${date}:${cat}`;
+const lsEntryKey = (date: string, cat: string) => `purenote:entry:${date}:${cat}`;
 const draftKey = (date: string, cat: string) => `${date}:${cat}`;
 
 interface LocalEntry {
@@ -128,22 +128,25 @@ export class EntrySession {
     if (isTauri())
       await apiSaveDraft(draftKey(this.date, this.categoryKey), snap.bodyJson, this.revision);
     else
-      localStorage.setItem(`sujian:draft:${draftKey(this.date, this.categoryKey)}`, snap.bodyJson);
+      localStorage.setItem(
+        `purenote:draft:${draftKey(this.date, this.categoryKey)}`,
+        snap.bodyJson,
+      );
   }
 
   async takeDraft(): Promise<{ doc: Node; baseRevision: number | null } | null> {
     const res = isTauri()
       ? await apiLoadDraft(draftKey(this.date, this.categoryKey))
-      : ([localStorage.getItem(`sujian:draft:${draftKey(this.date, this.categoryKey)}`), null] as [
-          string | null,
-          number | null,
-        ]);
+      : ([
+          localStorage.getItem(`purenote:draft:${draftKey(this.date, this.categoryKey)}`),
+          null,
+        ] as [string | null, number | null]);
     const body = res?.[0];
     return body ? { doc: docFromJson(body), baseRevision: res?.[1] ?? null } : null;
   }
 
   async dropDraft(): Promise<void> {
     if (isTauri()) await apiClearDraft(draftKey(this.date, this.categoryKey));
-    else localStorage.removeItem(`sujian:draft:${draftKey(this.date, this.categoryKey)}`);
+    else localStorage.removeItem(`purenote:draft:${draftKey(this.date, this.categoryKey)}`);
   }
 }
