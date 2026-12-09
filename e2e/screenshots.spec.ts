@@ -14,7 +14,7 @@ test.describe("四档截图", () => {
     test(`编辑器 @ ${w}px`, async ({ page }) => {
       await page.setViewportSize({ width: w, height: 900 });
       await page.goto("/");
-      await expect(page.getByText("正文编辑区")).toBeVisible();
+      await expect(page.locator(".sj-ed-toolbar")).toBeVisible();
       await page.screenshot({ path: join(OUT, `editor-${w}.png`), fullPage: false });
     });
 

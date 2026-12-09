@@ -9,13 +9,15 @@ function sidebar() {
 describe("App 集成", () => {
   it("首屏为编辑器（首页即编辑器原则）", () => {
     render(<App />);
-    expect(screen.getByText("正文编辑区")).toBeTruthy();
+    // 真实编辑器：标题输入 + 编辑工具栏存在
+    expect(screen.getByLabelText("日记标题")).toBeTruthy();
+    expect(screen.getByRole("toolbar", { name: "编辑工具栏" })).toBeTruthy();
   });
 
   it("点击侧栏设置切换到设置页", () => {
     render(<App />);
     fireEvent.click(within(sidebar()).getByText("设置"));
-    expect(screen.queryByText("正文编辑区")).toBeNull();
+    expect(screen.queryByRole("toolbar", { name: "编辑工具栏" })).toBeNull();
     expect(screen.getByText("界面外观")).toBeTruthy();
   });
 

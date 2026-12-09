@@ -1,0 +1,88 @@
+//! 领域模型与前端 DTO。字段以 camelCase 暴露给 TypeScript（见 `src/ipc/types.ts`）。
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Category {
+    pub key: String,
+    pub label: String,
+    pub color: String,
+    pub icon: String,
+    pub sort_order: i64,
+    pub is_system: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Entry {
+    pub id: String,
+    /// 本地日历日期 `YYYY-MM-DD`，不随时区迁移重算。
+    pub entry_date: String,
+    pub category_key: String,
+    pub title: Option<String>,
+    /// ProseMirror 文档 JSON（序列化为字符串保存）。
+    pub body_json: String,
+    pub word_count: i64,
+    pub is_conflict: bool,
+    pub deleted_at: Option<i64>,
+    pub created_at: i64,
+    pub updated_at: i64,
+    pub revision: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchHit {
+    pub entry_id: String,
+    pub entry_date: String,
+    pub category_key: String,
+    pub title: Option<String>,
+    pub snippet: String,
+}
+
+/// 保存正文的入参。
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveEntryInput {
+    pub id: String,
+    pub title: Option<String>,
+    pub body_json: String,
+    /// 由编辑器抽取的纯文本，用于全文检索与字数统计。
+    pub plain_text: String,
+    /// 乐观并发：前端持有的修订号；不匹配则返回 CONFLICT。
+    pub expected_revision: Option<i64>,
+}
+
+/// 日历某日的分类色点（最多 3 个，其余并入 `extra`）。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CalendarDot {
+    pub key: String,
+    pub color: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CalendarDay {
+    pub date: String,
+    pub dots: Vec<CalendarDot>,
+    pub extra: u32,
+    pub has_media: bool,
+}
+
+/// 时间轴条目（分页返回，前端按年/月分组）。封面优先级由查询计算。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TimelineEntry {
+    pub id: String,
+    pub entry_date: String,
+    pub category_key: String,
+    pub category_color: String,
+    pub category_icon: String,
+    pub title: Option<String>,
+    pub snippet: String,
+    pub media_count: i64,
+    /// 'video' | 'image' | 'audio' | null
+    pub cover_kind: Option<String>,
+}

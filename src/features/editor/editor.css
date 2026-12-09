@@ -1,46 +1,193 @@
-/* 编辑器页面专有样式。 */
+/* 编辑器样式。正文 17px/1.85、最大宽度由页面列控制（design-spec §5.1）。 */
 .sj-cat-dot {
   width: 10px;
   height: 10px;
   border-radius: 50%;
   display: inline-block;
 }
-.sj-tool-text {
-  height: var(--sj-control-h-desktop);
-  min-width: var(--sj-control-h-desktop);
-  border-radius: var(--sj-radius-control);
+.sj-ed-cat-label {
   color: var(--sj-ink-2);
-  font-weight: 700;
-  font-family: var(--sj-font-title);
+  font-size: 13px;
+  margin-right: 4px;
 }
-.sj-tool-text:hover {
-  background: var(--sj-surface-2);
-  color: var(--sj-ink);
-}
-.sj-ed-tool-divider {
-  width: 1px;
-  height: 20px;
-  background: var(--sj-line);
-  margin: 0 5px;
-}
-.sj-insert-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 10px;
-}
-.sj-insert-item {
+.sj-editor {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  padding: 16px 8px;
-  border: var(--sj-border);
-  border-radius: var(--sj-radius-container);
-  background: var(--sj-surface);
-  color: var(--sj-ink-2);
-  font-size: 12px;
 }
-.sj-insert-item:hover {
+.sj-ed-title {
+  font-family: var(--sj-font-title);
+  font-size: 24px;
+  font-weight: 500;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  margin: 4px 0 12px;
+  width: 100%;
+  color: var(--sj-ink);
+}
+.sj-ed-surface {
+  position: relative;
+  min-height: 320px;
+}
+.sj-pm-host {
+  outline: none;
+}
+.sj-pm {
+  font-size: 17px;
+  line-height: 1.85;
+  color: var(--sj-ink);
+}
+.sj-pm:focus {
+  outline: none;
+}
+.sj-pm p {
+  margin: 0 0 15px;
+}
+.sj-pm h1 {
+  font-size: 26px;
+  margin: 22px 0 12px;
+}
+.sj-pm h2 {
+  font-size: 22px;
+  margin: 20px 0 10px;
+}
+.sj-pm h3 {
+  font-size: 18px;
+  margin: 16px 0 8px;
+}
+.sj-pm blockquote {
+  margin: 14px 0;
+  padding-left: 14px;
+  border-left: 3px solid var(--sj-line-strong);
+  color: var(--sj-ink-2);
+}
+.sj-pm ul,
+.sj-pm ol {
+  margin: 12px 0;
+  padding-left: 24px;
+}
+.sj-pm code {
+  font-family: var(--sj-font-mono);
+  background: var(--sj-surface-2);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 15px;
+}
+.sj-pm pre {
+  font-family: var(--sj-font-mono);
+  background: var(--sj-surface-2);
+  padding: 12px 14px;
+  border-radius: 8px;
+  overflow: auto;
+}
+.sj-pm hr {
+  border: 0;
+  border-top: 1px solid var(--sj-line);
+  margin: 22px 0;
+}
+.sj-pm img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 8px;
+  margin: 12px 0;
+}
+.sj-pm mark {
+  background: var(--sj-accent-soft);
+  color: inherit;
+}
+/* 媒体占位节点 */
+.sj-pm div[data-node="audio"],
+.sj-pm div[data-node="video"] {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  margin: 14px 0;
+  border: 1px dashed var(--sj-line-strong);
+  border-radius: 8px;
+  color: var(--sj-ink-2);
+  font-size: 13px;
+}
+.sj-pm img[src=""] {
+  width: 100%;
+  max-width: 490px;
+  height: 150px;
+  background: var(--sj-surface-2);
+  border: 1px dashed var(--sj-line-strong);
+}
+
+.sj-ed-loading {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--sj-ink-3);
+  font-size: 13px;
+}
+.sj-ed-surface[data-ready="true"] .sj-ed-loading {
+  display: none;
+}
+.sj-ed-surface[data-ready="false"] .sj-pm-host {
+  min-height: 200px;
+}
+
+/* 工具栏 */
+.sj-ed-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  flex-wrap: wrap;
+  border-top: var(--sj-border);
+  margin-top: 18px;
+  padding-top: 12px;
+}
+.sj-tool-btn {
+  height: var(--sj-control-h-desktop);
+  min-width: var(--sj-control-h-desktop);
+  padding: 0 6px;
+  border-radius: var(--sj-radius-control);
+  color: var(--sj-ink-2);
+  font-family: var(--sj-font-title);
+  font-weight: 700;
+  display: inline-grid;
+  place-items: center;
+}
+.sj-tool-btn:hover {
   background: var(--sj-surface-2);
   color: var(--sj-ink);
+}
+.sj-tool-btn.active {
+  background: var(--sj-accent-soft);
+  color: var(--sj-accent);
+}
+.sj-tool-lbl {
+  font-size: 12px;
+  font-weight: 400;
+  margin-left: 2px;
+}
+.sj-toolbar-spacer {
+  flex: 1;
+}
+@media (max-width: 600px) {
+  .sj-tool-lbl {
+    display: none;
+  }
+}
+
+.sj-ed-foot {
+  display: flex;
+  justify-content: space-between;
+  color: var(--sj-ink-3);
+  font-size: 12px;
+  margin-top: 12px;
+}
+.sj-save--error {
+  color: var(--sj-danger);
+}
+.sj-save--saving,
+.sj-save--dirty {
+  color: var(--sj-ink-2);
+}
+.sj-save--saved {
+  color: var(--sj-success);
 }

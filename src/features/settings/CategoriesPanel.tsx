@@ -1,0 +1,92 @@
+import { useCallback, useEffect, useState } from "react";
+import { Button, Icon, TextInput, useToast } from "../../components";
+import { addCategory, deleteCategory, isTauri, listCategories } from "../../ipc/client";
+import type { CategoryDTO } from "../../ipc/types";
+import { CATEGORIES } from "../types";
+
+/** 分类管理：内置 + 自定义；删除时迁移到目标分类（后端 §5.5 含冲突副本）。 */
+export default function CategoriesPanel() {
+  const toast = useToast();
+  const available = isTauri();
+  const [cats, setCats] = useState<CategoryDTO[]>(() =>
+    CATEGORIES.map((c, i) => ({
+      key: c.key,
+      label: c.label,
+      color: c.color,
+      icon: c.icon,
+      sortOrder: i + 1,
+      isSystem: true,
+    })),
+  );
+  const [label, setLabel] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const refresh = useCallback(() => {
+    if (!available) return;
+    listCategories()
+      .then(setCats)
+      .catch(() => toast("读取分类失败", "error"));
+  }, [available, toast]);
+
+  useEffect(refresh, [refresh]);
+
+  const onAdd = async () => {
+    if (!label.trim()) return;
+    if (!available) return toast("请在应用内管理分类", "error");
+    setBusy(true);
+    try {
+      await addCategory(label.trim(), "var(--sj-cat-custom)", "bookmark");
+      setLabel("");
+      refresh();
+      toast("已添加分类");
+    } catch {
+      toast("添加失败", "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onDelete = async (key: string) => {
+    if (!available) return toast("请在应用内管理分类", "error");
+    try {
+      const moved = await deleteCategory(key, "life");
+      refresh();
+      toast(`已删除并迁移 ${moved} 篇到「生活」`);
+    } catch {
+      toast("删除失败", "error");
+    }
+  };
+
+  return (
+    <div className="sj-set-group">
+      <h3>分类管理</h3>
+      <div className="sj-cat-list">
+        {cats.map((c) => (
+          <div key={c.key} className="sj-cat-item">
+            <span className="sj-cat-dot" style={{ background: c.color }} />
+            <Icon name={c.icon} size={18} />
+            <span className="sj-cat-name">{c.label}</span>
+            {!c.isSystem && available && (
+              <button type="button" className="sj-cat-del" onClick={() => onDelete(c.key)}>
+                删除
+              </button>
+            )}
+            {c.isSystem && <span className="sj-note">内置</span>}
+          </div>
+        ))}
+      </div>
+      <div className="sj-cat-add">
+        <TextInput
+          aria-label="新分类名称"
+          placeholder="新分类名称"
+          value={label}
+          onChange={(e) => setLabel(e.currentTarget.value)}
+        />
+        <Button variant="primary" loading={busy} onClick={onAdd} disabled={!available}>
+          添加
+        </Button>
+      </div>
+      {!available && <p className="sj-note">分类的增删需在桌面/移动端应用内操作。</p>}
+    </div>
+  );
+}

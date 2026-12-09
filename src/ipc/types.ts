@@ -54,11 +54,89 @@ export interface DiagnosticsBundle {
   environmentNote: string;
 }
 
+/** 分类 DTO，对应 Rust `Category`（camelCase）。 */
+export interface CategoryDTO {
+  key: string;
+  label: string;
+  color: string;
+  icon: string;
+  sortOrder: number;
+  isSystem: boolean;
+}
+
+/** 日记条目 DTO，对应 Rust `Entry`（camelCase）。 */
+export interface EntryDTO {
+  id: string;
+  entryDate: string;
+  categoryKey: string;
+  title: string | null;
+  /** ProseMirror 文档 JSON 字符串。 */
+  bodyJson: string;
+  wordCount: number;
+  isConflict: boolean;
+  deletedAt: number | null;
+  createdAt: number;
+  updatedAt: number;
+  revision: number;
+}
+
+/** 保存正文入参，对应 Rust `SaveEntryInput`（camelCase）。 */
+export interface SaveEntryInput {
+  id: string;
+  title: string | null;
+  bodyJson: string;
+  plainText: string;
+  expectedRevision?: number | null;
+}
+
+/** 搜索命中（后端已带 <mark> 高亮摘要）。 */
+export interface SearchHitDTO {
+  entryId: string;
+  entryDate: string;
+  categoryKey: string;
+  title: string | null;
+  snippet: string;
+}
+
+/** 日历某日聚合。 */
+export interface CalendarDayDTO {
+  date: string;
+  dots: { key: string; color: string }[];
+  extra: number;
+  hasMedia: boolean;
+}
+
+/** 时间轴条目。 */
+export interface TimelineEntryDTO {
+  id: string;
+  entryDate: string;
+  categoryKey: string;
+  categoryColor: string;
+  categoryIcon: string;
+  title: string | null;
+  snippet: string;
+  mediaCount: number;
+  coverKind: "video" | "image" | "audio" | null;
+}
+
 /** 命令名常量，集中管理避免拼写漂移。 */
 export const COMMANDS = {
   ping: "ping",
   demoNotFound: "demo_not_found",
   collectDiagnostics: "collect_diagnostics",
+  listCategories: "list_categories",
+  addCategory: "add_category",
+  deleteCategory: "delete_category",
+  getTodayEntry: "get_today_entry",
+  getOrCreateEntry: "get_or_create_entry",
+  saveEntry: "save_entry",
+  saveDraft: "save_draft",
+  loadDraft: "load_draft",
+  clearDraft: "clear_draft",
+  searchEntries: "search_entries",
+  calendarMonth: "calendar_month",
+  timelinePage: "timeline_page",
+  appendConflictCopy: "append_conflict_copy",
 } as const;
 
 /** 判断任意值是否为受支持的错误码。 */

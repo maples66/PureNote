@@ -1,0 +1,106 @@
+import type { Node } from "prosemirror-model";
+import {
+  clearDraft as apiClearDraft,
+  getOrCreateEntry,
+  isTauri,
+  loadDraft as apiLoadDraft,
+  saveDraft as apiSaveDraft,
+  saveEntry,
+} from "../../ipc/client";
+import { docFromJson, emptyDoc, type EditorSnapshot } from "./serialize";
+
+const lsEntryKey = (date: string, cat: string) => `sujian:entry:${date}:${cat}`;
+const draftKey = (date: string, cat: string) => `${date}:${cat}`;
+
+interface LocalEntry {
+  id: string;
+  title: string;
+  bodyJson: string;
+  revision: number;
+}
+
+/**
+ * 一篇日记的编辑会话：封装后端命令与浏览器回退，维护修订号，供编辑器自动保存使用。
+ */
+export class EntrySession {
+  id = "";
+  revision = 0;
+  private title = "";
+
+  constructor(
+    readonly date: string,
+    readonly categoryKey: string,
+  ) {}
+
+  getTitle() {
+    return this.title;
+  }
+  setTitle(t: string) {
+    this.title = t;
+  }
+
+  /** 取或建当日条目，返回文档。 */
+  async open(): Promise<Node> {
+    if (isTauri()) {
+      const e = await getOrCreateEntry(this.date, this.categoryKey);
+      this.id = e.id;
+      this.revision = e.revision;
+      this.title = e.title ?? "";
+      return docFromJson(e.bodyJson);
+    }
+    const raw = localStorage.getItem(lsEntryKey(this.date, this.categoryKey));
+    if (raw) {
+      const e = JSON.parse(raw) as LocalEntry;
+      this.id = e.id;
+      this.revision = e.revision;
+      this.title = e.title ?? "";
+      return docFromJson(e.bodyJson);
+    }
+    this.id = `local-${this.date}-${this.categoryKey}`;
+    this.revision = 1;
+    return emptyDoc();
+  }
+
+  /** 正式保存：乐观修订，成功后同步修订号。 */
+  async persist(snap: EditorSnapshot): Promise<void> {
+    if (isTauri()) {
+      const e = await saveEntry({
+        id: this.id,
+        title: this.title || null,
+        bodyJson: snap.bodyJson,
+        plainText: snap.plainText,
+        expectedRevision: this.revision,
+      });
+      this.revision = e.revision;
+    } else {
+      const next: LocalEntry = {
+        id: this.id,
+        title: this.title,
+        bodyJson: snap.bodyJson,
+        revision: this.revision + 1,
+      };
+      localStorage.setItem(lsEntryKey(this.date, this.categoryKey), JSON.stringify(next));
+      this.revision = next.revision;
+    }
+  }
+
+  async storeDraft(snap: EditorSnapshot): Promise<void> {
+    if (isTauri())
+      await apiSaveDraft(draftKey(this.date, this.categoryKey), snap.bodyJson, this.revision);
+    else
+      localStorage.setItem(`sujian:draft:${draftKey(this.date, this.categoryKey)}`, snap.bodyJson);
+  }
+
+  async takeDraft(): Promise<Node | null> {
+    const res = isTauri()
+      ? await apiLoadDraft(draftKey(this.date, this.categoryKey))
+      : [localStorage.getItem(`sujian:draft:${draftKey(this.date, this.categoryKey)}`), null];
+    const body = res?.[0];
+    return body ? docFromJson(body) : null;
+  }
+
+  async dropDraft(): Promise<void> {
+    if (isTauri()) await apiClearDraft(draftKey(this.date, this.categoryKey));
+    else localStorage.removeItem(`sujian:draft:${draftKey(this.date, this.categoryKey)}`);
+  }
+}

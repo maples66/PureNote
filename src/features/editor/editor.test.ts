@@ -1,0 +1,199 @@
+﻿import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AllSelection } from "prosemirror-state";
+import { EditorController, type PersistInput } from "./controller";
+import { sjSchema, N, M } from "./schema";
+import { countWords, docFromJson, emptyDoc, plainTextOf, snapshotOf } from "./serialize";
+
+function mount(doc = emptyDoc()) {
+  const el = document.createElement("div");
+  document.body.append(el);
+  const persisted: PersistInput[] = [];
+  const drafts: PersistInput[] = [];
+  const ctrl = new EditorController(
+    el,
+    {
+      onPersist: async (i) => {
+        persisted.push(i);
+      },
+      onDraft: async (i) => {
+        drafts.push(i);
+      },
+      getTitle: () => "T",
+    },
+    doc,
+  );
+  return { ctrl, el, persisted, drafts };
+}
+
+describe("schema", () => {
+  it("含全部 V1 nodes 与 marks", () => {
+    for (const n of [
+      "paragraph",
+      "heading",
+      "blockquote",
+      "bullet_list",
+      "ordered_list",
+      "list_item",
+      "code_block",
+      "horizontal_rule",
+      "image",
+      "audio",
+      "video",
+    ]) {
+      expect(N(n)).toBeTruthy();
+    }
+    for (const m of [
+      "strong",
+      "em",
+      "underline",
+      "strike",
+      "highlight",
+      "textColor",
+      "code",
+      "link",
+    ]) {
+      expect(M(m)).toBeTruthy();
+    }
+  });
+
+  it("doc → JSON → doc 往返一致", () => {
+    const json = {
+      type: "doc",
+      content: [
+        { type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: "标题" }] },
+        { type: "paragraph", content: [{ type: "text", text: "正文" }] },
+      ],
+    };
+    const node = sjSchema.nodeFromJSON(json);
+    expect(JSON.stringify(node.toJSON())).toEqual(JSON.stringify(json));
+  });
+
+  it("docFromJson 对损坏输入回退空文档", () => {
+    expect(() => docFromJson("{坏数据")).not.toThrow();
+    expect(docFromJson("").childCount).toBe(1);
+  });
+});
+
+describe("serialize / 字数", () => {
+  it("纯文本按块换行、字数去空白（中文按字计）", () => {
+    const node = docFromJson(
+      JSON.stringify({
+        type: "doc",
+        content: [
+          { type: "paragraph", content: [{ type: "text", text: "今天 散步" }] },
+          { type: "paragraph", content: [{ type: "text", text: "很好" }] },
+        ],
+      }),
+    );
+    expect(plainTextOf(node)).toBe("今天 散步\n很好");
+    expect(countWords("今天 散步")).toBe(4);
+    const snap = snapshotOf(node);
+    expect(snap.wordCount).toBe(6);
+    expect(snap.bodyJson).toContain("doc");
+  });
+});
+
+describe("编辑器命令（经 EditorView）", () => {
+  let t: ReturnType<typeof mount>;
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => {
+    t?.ctrl.destroy();
+    vi.useRealTimers();
+  });
+
+  it("toggleMark 给选区加粗并可撤销", () => {
+    t = mount();
+    t.ctrl.view.dispatch(t.ctrl.view.state.tr.insertText("abc"));
+    t.ctrl.view.dispatch(
+      t.ctrl.view.state.tr.setSelection(new AllSelection(t.ctrl.view.state.doc)),
+    );
+    t.ctrl.toggleMark("strong");
+    expect(JSON.stringify(t.ctrl.view.state.doc.toJSON())).toContain("strong");
+    expect(t.ctrl.getSnapshot().canUndo).toBe(true);
+    t.ctrl.doUndo();
+    expect(JSON.stringify(t.ctrl.view.state.doc.toJSON())).not.toContain("strong");
+  });
+
+  it("setHeading 生成二级标题", () => {
+    t = mount();
+    t.ctrl.view.dispatch(t.ctrl.view.state.tr.insertText("标题行"));
+    t.ctrl.setHeading(2);
+    expect(t.ctrl.view.state.doc.toJSON().content[0]?.type).toBe("heading");
+  });
+});
+
+describe("自动保存 / 草稿 / composition 守护", () => {
+  let t: ReturnType<typeof mount>;
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => {
+    t?.ctrl.destroy();
+    vi.useRealTimers();
+  });
+
+  it("输入停止 800ms 后保存一次", async () => {
+    t = mount();
+    t.ctrl.view.dispatch(t.ctrl.view.state.tr.insertText("你好世界"));
+    expect(t.ctrl.getSnapshot().saveState).toBe("dirty");
+    expect(t.persisted).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(800);
+    expect(t.persisted).toHaveLength(1);
+    expect(t.persisted[0]?.plainText).toContain("你好世界");
+  });
+
+  it("保存失败时草稿仍按 3s 节流落盘", async () => {
+    const el = document.createElement("div");
+    document.body.append(el);
+    const persisted: PersistInput[] = [];
+    const drafts: PersistInput[] = [];
+    const ctrl = new EditorController(
+      el,
+      {
+        onPersist: async () => {
+          throw new Error("offline");
+        },
+        onDraft: async (i) => {
+          drafts.push(i);
+        },
+      },
+      emptyDoc(),
+    );
+    ctrl.view.dispatch(ctrl.view.state.tr.insertText("草稿内容"));
+    await vi.advanceTimersByTimeAsync(800);
+    expect(persisted).toHaveLength(0); // onPersist 抛错，未记录成功
+    expect(ctrl.getSnapshot().saveState).toBe("error");
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(drafts.length).toBeGreaterThanOrEqual(1); // 草稿独立落盘
+    ctrl.destroy();
+  });
+
+  it("composition 期间不保存，结束 800ms 后保存", async () => {
+    t = mount();
+    t.ctrl.view.dom.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+    expect(t.ctrl.getSnapshot().composing).toBe(true);
+    t.ctrl.view.dispatch(t.ctrl.view.state.tr.insertText("合成中"));
+    await vi.advanceTimersByTimeAsync(800);
+    expect(t.persisted).toHaveLength(0); // 守护生效
+    t.ctrl.view.dom.dispatchEvent(new Event("compositionend", { bubbles: true }));
+    expect(t.ctrl.getSnapshot().composing).toBe(false);
+    await vi.advanceTimersByTimeAsync(800);
+    expect(t.persisted.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("字数在 composition 结束前不更新", () => {
+    t = mount();
+    t.ctrl.view.dom.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+    t.ctrl.view.dispatch(t.ctrl.view.state.tr.insertText("四个字"));
+    expect(t.ctrl.getSnapshot().wordCount).toBe(0); // 合成期间冻结
+  });
+
+  it("loadDoc 重置为未保存且清空撤销栈", async () => {
+    t = mount();
+    t.ctrl.view.dispatch(t.ctrl.view.state.tr.insertText("x"));
+    await vi.advanceTimersByTimeAsync(800);
+    t.ctrl.loadDoc(emptyDoc());
+    const snap = t.ctrl.getSnapshot();
+    expect(snap.saveState).toBe("idle");
+    expect(snap.wordCount).toBe(0);
+    expect(snap.canUndo).toBe(false);
+  });
+});

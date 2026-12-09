@@ -8,6 +8,7 @@ import {
   normalizeError,
 } from "../../ipc/client";
 import type { PageProps, ThemeMode } from "../types";
+import CategoriesPanel from "./CategoriesPanel";
 import "../pages.css";
 
 const GROUPS = [
@@ -134,11 +135,7 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
             </div>
           )}
 
-          {group === "分类管理" && (
-            <SetNote title="分类管理">
-              内置「工作 / 生活 / 学习 / 心情 / 旅行」与自定义分类，将在 M2 §5.5 接入。
-            </SetNote>
-          )}
+          {group === "分类管理" && <CategoriesPanel />}
           {group === "备份与恢复" && (
             <div className="sj-set-group">
               <h3>加密备份与恢复</h3>

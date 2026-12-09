@@ -42,10 +42,10 @@ describe("CalendarPage", () => {
     expect(today).not.toBeNull();
   });
 
-  it("点击某天显示当日详情（空态）", () => {
+  it("点击某天显示当日详情（非应用内提示）", () => {
     render(<CalendarPage onNavigate={noop} themeMode="light" onThemeMode={noop} />);
     const grid = screen.getByRole("grid", { name: /日历/ });
     fireEvent.click(within(grid).getByText("15"));
-    expect(screen.getByText("这一天还没有记录")).toBeTruthy();
+    expect(screen.getByText("在应用内查看每日记录")).toBeTruthy();
   });
 });

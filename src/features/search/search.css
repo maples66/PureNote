@@ -1,0 +1,34 @@
+/* 搜索结果列表。命中高亮使用强调底色（design-spec §5.4）。 */
+.sj-results {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+}
+.sj-result {
+  padding: 14px 0;
+  border-bottom: var(--sj-border);
+  cursor: pointer;
+}
+.sj-result:hover {
+  background: var(--sj-surface-2);
+}
+.sj-result-meta {
+  color: var(--sj-ink-3);
+  font-size: 12px;
+}
+.sj-result-title {
+  font-weight: 600;
+  color: var(--sj-ink);
+  margin: 4px 0;
+}
+.sj-result-snip {
+  color: var(--sj-ink-2);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.sj-result-snip mark {
+  background: var(--sj-accent-soft);
+  color: var(--sj-accent);
+  padding: 0 2px;
+  border-radius: 2px;
+}

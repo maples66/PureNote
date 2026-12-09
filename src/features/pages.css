@@ -163,6 +163,93 @@
   font-weight: 600;
   margin-bottom: 10px;
 }
+.sj-detail-cats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+}
+
+/* 日历色点 */
+.sj-daydots {
+  position: absolute;
+  bottom: 7px;
+  left: 8px;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.sj-daydot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  display: inline-block;
+}
+.sj-daydot-more {
+  font-size: 9px;
+  color: var(--sj-ink-3);
+  font-weight: 600;
+}
+.sj-daymedia {
+  width: 5px;
+  height: 5px;
+  border: 1px solid var(--sj-ink-3);
+  border-radius: 1px;
+  display: inline-block;
+  margin-left: 2px;
+}
+.sj-cal-day {
+  position: relative;
+}
+
+/* 时间轴分组 */
+.sj-tl-group-head {
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--sj-ink);
+  margin: 20px 0 6px;
+}
+.sj-tl-item {
+  display: grid;
+  grid-template-columns: 92px 1fr;
+  gap: 14px;
+  padding: 12px 0;
+  border-bottom: var(--sj-border);
+  align-items: start;
+}
+.sj-tl-item--text {
+  grid-template-columns: 1fr;
+}
+.sj-tl-cover {
+  height: 66px;
+  border-radius: 7px;
+  background: var(--sj-surface-2);
+  display: grid;
+  place-items: center;
+  color: var(--sj-ink-3);
+  border: var(--sj-border);
+}
+.sj-tl-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--sj-ink-3);
+  font-size: 12px;
+}
+.sj-tl-title {
+  font-size: 15px;
+  font-weight: 600;
+  margin: 4px 0;
+  color: var(--sj-ink);
+}
+.sj-tl-snippet {
+  color: var(--sj-ink-2);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.sj-loadmore {
+  margin: 18px 0;
+}
 
 /* 设置（§5.5 对齐网格） */
 .sj-set-layout {
@@ -204,6 +291,37 @@
 .sj-set-row small {
   color: var(--sj-ink-3);
   font-size: 12px;
+}
+.sj-cat-list {
+  display: flex;
+  flex-direction: column;
+  border: var(--sj-border);
+  border-radius: var(--sj-radius-container);
+  overflow: hidden;
+}
+.sj-cat-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-bottom: var(--sj-border);
+  color: var(--sj-ink);
+}
+.sj-cat-item:last-child {
+  border-bottom: 0;
+}
+.sj-cat-name {
+  flex: 1;
+}
+.sj-cat-del {
+  color: var(--sj-danger);
+  font-size: 13px;
+}
+.sj-cat-add {
+  display: flex;
+  gap: 10px;
+  align-items: flex-end;
+  margin-top: 14px;
 }
 .sj-set-row__label {
   color: var(--sj-ink);

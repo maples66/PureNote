@@ -6,7 +6,11 @@
 
 use serde::Serialize;
 
+use crate::db::models::{CalendarDay, Category, Entry, SaveEntryInput, SearchHit, TimelineEntry};
+use crate::db::{validate_snapshot, Db};
 use crate::error::AppError;
+use std::path::PathBuf;
+use tauri::{AppHandle, Manager, State};
 
 /// `ping` 的返回负载。字段以 camelCase 暴露给前端。
 #[derive(Debug, Clone, Serialize)]
@@ -48,6 +52,178 @@ pub fn demo_not_found(entry_id: String) -> Result<(), AppError> {
             "entry"
         },
     })
+}
+
+/// 返回今天（本地日期）指定分类的日记，不存在则创建。
+#[tauri::command]
+pub fn get_today_entry(db: State<Db>, category: String) -> Result<Entry, AppError> {
+    let date = crate::time::today_local();
+    db.lock()
+        .map(|c| crate::db::repository::entry_get_or_create(&c, &date, &category))?
+}
+
+#[tauri::command]
+pub fn get_or_create_entry(
+    db: State<Db>,
+    date: String,
+    category: String,
+) -> Result<Entry, AppError> {
+    db.lock()
+        .map(|c| crate::db::repository::entry_get_or_create(&c, &date, &category))?
+}
+
+#[tauri::command]
+pub fn list_categories(db: State<Db>) -> Result<Vec<Category>, AppError> {
+    db.lock()
+        .map(|c| crate::db::repository::list_categories(&c))?
+}
+
+#[tauri::command]
+pub fn save_entry(db: State<Db>, input: SaveEntryInput) -> Result<Entry, AppError> {
+    db.lock()
+        .map(|c| crate::db::repository::save_entry(&c, &input))?
+}
+
+#[tauri::command]
+pub fn add_category(
+    db: State<Db>,
+    label: String,
+    color: String,
+    icon: String,
+) -> Result<Category, AppError> {
+    db.lock()
+        .map(|c| crate::db::repository::add_category(&c, &label, &color, &icon))?
+}
+
+#[tauri::command]
+pub fn delete_category(db: State<Db>, source: String, target: String) -> Result<u64, AppError> {
+    db.lock()
+        .map(|c| crate::db::repository::delete_category(&c, &source, &target))?
+}
+
+#[tauri::command]
+pub fn restore_entry(db: State<Db>, id: String) -> Result<Entry, AppError> {
+    db.lock()
+        .map(|c| crate::db::repository::restore_entry(&c, &id))?
+}
+
+#[tauri::command]
+pub fn delete_entry(db: State<Db>, id: String) -> Result<(), AppError> {
+    db.lock()
+        .map(|c| crate::db::repository::soft_delete(&c, &id))?
+}
+
+#[tauri::command]
+pub fn list_entries(db: State<Db>, category: String) -> Result<Vec<Entry>, AppError> {
+    db.lock()
+        .map(|c| crate::db::repository::list_entries_by_category(&c, &category))?
+}
+
+#[tauri::command]
+pub fn save_draft(
+    db: State<Db>,
+    key: String,
+    body_json: String,
+    base_revision: Option<i64>,
+) -> Result<(), AppError> {
+    db.lock()
+        .map(|c| crate::db::repository::save_draft(&c, &key, &body_json, base_revision))?
+}
+
+#[tauri::command]
+pub fn load_draft(db: State<Db>, key: String) -> Result<Option<(String, Option<i64>)>, AppError> {
+    db.lock()
+        .map(|c| crate::db::repository::load_draft(&c, &key))?
+}
+
+#[tauri::command]
+pub fn clear_draft(db: State<Db>, key: String) -> Result<(), AppError> {
+    db.lock()
+        .map(|c| crate::db::repository::clear_draft(&c, &key))?
+}
+
+#[tauri::command]
+pub fn list_trash(db: State<Db>) -> Result<Vec<Entry>, AppError> {
+    db.lock().map(|c| crate::db::repository::list_trash(&c))?
+}
+
+#[tauri::command]
+pub fn search_entries(db: State<Db>, query: String) -> Result<Vec<SearchHit>, AppError> {
+    db.lock()
+        .map(|c| crate::db::repository::search(&c, &query))?
+}
+
+#[tauri::command]
+pub fn calendar_month(db: State<Db>, year: i32, month: i32) -> Result<Vec<CalendarDay>, AppError> {
+    db.lock()
+        .map(|c| crate::db::repository::calendar_month(&c, year, month))?
+}
+
+#[tauri::command]
+pub fn timeline_page(
+    db: State<Db>,
+    before_date: Option<String>,
+    limit: Option<i64>,
+) -> Result<Vec<TimelineEntry>, AppError> {
+    let lim = limit.unwrap_or(50).clamp(1, 200);
+    db.lock()
+        .map(|c| crate::db::repository::timeline_page(&c, before_date.as_deref(), lim))?
+}
+
+#[tauri::command]
+pub fn append_conflict_copy(
+    db: State<Db>,
+    date: String,
+    category: String,
+) -> Result<Entry, AppError> {
+    db.lock()
+        .map(|c| crate::db::repository::append_conflict_copy(&c, &date, &category))?
+}
+
+fn snapshot_dir(app: &AppHandle) -> Result<PathBuf, AppError> {
+    let base = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| AppError::Internal(format!("app data dir: {e}")))?;
+    Ok(base.join("snapshots"))
+}
+
+#[tauri::command]
+pub fn create_snapshot(app: AppHandle, db: State<Db>, label: String) -> Result<String, AppError> {
+    let dir = snapshot_dir(&app)?;
+    let path = db.snapshot(&dir, &label)?;
+    Ok(path.display().to_string())
+}
+
+#[tauri::command]
+pub fn list_snapshots(app: AppHandle) -> Result<Vec<String>, AppError> {
+    let dir = snapshot_dir(&app)?;
+    let mut out = Vec::new();
+    if dir.exists() {
+        for entry in
+            std::fs::read_dir(&dir).map_err(|e| AppError::Internal(format!("read dir: {e}")))?
+        {
+            let p = entry
+                .map_err(|e| AppError::Internal(format!("dir entry: {e}")))?
+                .path();
+            if p.extension().and_then(|s| s.to_str()) == Some("db") {
+                out.push(p.display().to_string());
+            }
+        }
+    }
+    Ok(out)
+}
+
+#[tauri::command]
+pub fn inspect_snapshot(app: AppHandle, path: String) -> Result<crate::db::SnapshotInfo, AppError> {
+    // 仅允许快照目录内的文件，避免任意路径读取。
+    let dir = snapshot_dir(&app)?;
+    let target = PathBuf::from(&path);
+    if target.parent().map(|p| p == dir.as_path()).unwrap_or(false) {
+        validate_snapshot(&target)
+    } else {
+        Err(AppError::Validation("非法快照路径"))
+    }
 }
 
 #[cfg(test)]

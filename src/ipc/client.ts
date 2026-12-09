@@ -4,7 +4,17 @@
  */
 import { invoke } from "@tauri-apps/api/core";
 import { COMMANDS, isErrorCode } from "./types";
-import type { DiagnosticsBundle, IPCError, PingResponse } from "./types";
+import type {
+  CalendarDayDTO,
+  CategoryDTO,
+  DiagnosticsBundle,
+  EntryDTO,
+  IPCError,
+  PingResponse,
+  SaveEntryInput,
+  SearchHitDTO,
+  TimelineEntryDTO,
+} from "./types";
 
 /** 是否运行在 Tauri 宿主内。纯浏览器（如 Vite dev / 单测）下为 false。 */
 export function isTauri(): boolean {
@@ -78,4 +88,67 @@ export function downloadJson(filename: string, data: unknown): void {
   a.click();
   a.remove();
   URL.revokeObjectURL(url);
+}
+
+// ---------- 领域：分类 / 条目 / 草稿 ----------
+
+export function listCategories(): Promise<CategoryDTO[]> {
+  return callCommand<CategoryDTO[]>(COMMANDS.listCategories);
+}
+
+export function addCategory(label: string, color: string, icon: string): Promise<CategoryDTO> {
+  return callCommand<CategoryDTO>(COMMANDS.addCategory, { label, color, icon });
+}
+
+export function deleteCategory(source: string, target: string): Promise<number> {
+  return callCommand<number>(COMMANDS.deleteCategory, { source, target });
+}
+
+export function getTodayEntry(categoryKey: string): Promise<EntryDTO> {
+  return callCommand<EntryDTO>(COMMANDS.getTodayEntry, { category: categoryKey });
+}
+
+export function getOrCreateEntry(date: string, categoryKey: string): Promise<EntryDTO> {
+  return callCommand<EntryDTO>(COMMANDS.getOrCreateEntry, { date, category: categoryKey });
+}
+
+export function saveEntry(input: SaveEntryInput): Promise<EntryDTO> {
+  return callCommand<EntryDTO>(COMMANDS.saveEntry, { input });
+}
+
+export function saveDraft(
+  key: string,
+  bodyJson: string,
+  baseRevision: number | null,
+): Promise<void> {
+  return callCommand<void>(COMMANDS.saveDraft, { key, bodyJson, baseRevision });
+}
+
+export function loadDraft(key: string): Promise<[string, number | null] | null> {
+  return callCommand<[string, number | null] | null>(COMMANDS.loadDraft, { key });
+}
+
+export function clearDraft(key: string): Promise<void> {
+  return callCommand<void>(COMMANDS.clearDraft, { key });
+}
+
+// ---------- M2：搜索 / 日历 / 时间轴 / 冲突副本 ----------
+
+export function searchEntries(query: string): Promise<SearchHitDTO[]> {
+  return callCommand<SearchHitDTO[]>(COMMANDS.searchEntries, { query });
+}
+
+export function calendarMonth(year: number, month: number): Promise<CalendarDayDTO[]> {
+  return callCommand<CalendarDayDTO[]>(COMMANDS.calendarMonth, { year, month });
+}
+
+export function timelinePage(beforeDate?: string | null, limit = 50): Promise<TimelineEntryDTO[]> {
+  return callCommand<TimelineEntryDTO[]>(COMMANDS.timelinePage, {
+    beforeDate: beforeDate ?? null,
+    limit,
+  });
+}
+
+export function appendConflictCopy(date: string, categoryKey: string): Promise<EntryDTO> {
+  return callCommand<EntryDTO>(COMMANDS.appendConflictCopy, { date, category: categoryKey });
 }

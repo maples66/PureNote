@@ -40,7 +40,7 @@ test.describe("§5.2 200% 字体缩放不裁切", () => {
       document.body.style.zoom = "2";
     });
     await noHorizontalOverflow(page);
-    await expect(page.locator(".sj-ed-body")).toBeVisible();
+    await expect(page.locator(".sj-editor")).toBeVisible();
   });
 });
 

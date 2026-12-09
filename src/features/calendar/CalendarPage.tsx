@@ -1,15 +1,34 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Button, EmptyState, IconButton } from "../../components";
+import { calendarMonth, isTauri } from "../../ipc/client";
+import type { CalendarDayDTO } from "../../ipc/types";
 import type { PageProps } from "../types";
+import DayDots from "./DayDots";
 import "../pages.css";
 
 const WEEK = ["一", "二", "三", "四", "五", "六", "日"];
+const pad = (n: number) => String(n).padStart(2, "0");
 
-/** 日历骨架：月视图（真实公历）+ 今/选中标记。分类色点与详情待 M2 接入。 */
+/** 日历：月视图（真实公历）+ 每日本地数据库聚合的分类色点（最多 3 + N）与媒体标记。 */
 export default function CalendarPage({ onNavigate }: PageProps) {
   const today = new Date();
   const [cursor, setCursor] = useState(() => new Date(today.getFullYear(), today.getMonth(), 1));
   const [selected, setSelected] = useState<number | null>(today.getDate());
+  const [dayMap, setDayMap] = useState<Record<string, CalendarDayDTO>>({});
+  const available = isTauri();
+
+  useEffect(() => {
+    if (!available) return;
+    const y = cursor.getFullYear();
+    const m = cursor.getMonth() + 1;
+    calendarMonth(y, m)
+      .then((days) => {
+        const map: Record<string, CalendarDayDTO> = {};
+        for (const d of days) map[d.date] = d;
+        setDayMap(map);
+      })
+      .catch(() => setDayMap({}));
+  }, [cursor, available]);
 
   const cells = useMemo(() => {
     const y = cursor.getFullYear();
@@ -31,6 +50,8 @@ export default function CalendarPage({ onNavigate }: PageProps) {
     setCursor((c) => new Date(c.getFullYear(), c.getMonth() + delta, 1));
     setSelected(null);
   };
+
+  const dateKey = (d: number) => `${cursor.getFullYear()}-${pad(cursor.getMonth() + 1)}-${pad(d)}`;
 
   return (
     <section className="sj-page sj-page--wide">
@@ -77,6 +98,13 @@ export default function CalendarPage({ onNavigate }: PageProps) {
               onClick={() => setSelected(d)}
             >
               {d}
+              {dayMap[dateKey(d)] && (
+                <DayDots
+                  dots={dayMap[dateKey(d)]!.dots}
+                  extra={dayMap[dateKey(d)]!.extra}
+                  hasMedia={dayMap[dateKey(d)]!.hasMedia}
+                />
+              )}
             </button>
           ),
         )}
@@ -88,16 +116,41 @@ export default function CalendarPage({ onNavigate }: PageProps) {
             {cursor.getMonth() + 1}月{selected}日
             {isCurrentMonth && selected === today.getDate() ? " · 今天" : ""}
           </p>
-          <EmptyState
-            icon="calendar-days"
-            title="这一天还没有记录"
-            description="日记与分类色点将在接入本地数据库后显示。"
-            action={
-              <Button variant="primary" onClick={() => onNavigate("write")}>
-                补记一篇
+          {available && dayMap[dateKey(selected)] ? (
+            <>
+              <div className="sj-detail-cats">
+                {dayMap[dateKey(selected)]!.dots.map((dot) => (
+                  <span key={dot.key} className="sj-tl-meta">
+                    <span className="sj-cat-dot" style={{ background: dot.color }} />
+                    {dot.key}
+                  </span>
+                ))}
+                {dayMap[dateKey(selected)]!.extra > 0 && (
+                  <span className="sj-note">＋{dayMap[dateKey(selected)]!.extra} 分类</span>
+                )}
+              </div>
+              <Button
+                variant="primary"
+                onClick={() => onNavigate("write")}
+                style={{ marginTop: 12 }}
+              >
+                打开今天的日记
               </Button>
-            }
-          />
+            </>
+          ) : (
+            <EmptyState
+              icon="calendar-days"
+              title={available ? "这一天还没有记录" : "在应用内查看每日记录"}
+              description={
+                available ? "写下一篇，这里就会点亮。" : "日历聚合依赖本机数据库，请在应用中使用。"
+              }
+              action={
+                <Button variant="primary" onClick={() => onNavigate("write")}>
+                  补记一篇
+                </Button>
+              }
+            />
+          )}
         </div>
       )}
     </section>
