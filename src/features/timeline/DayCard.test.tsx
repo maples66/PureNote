@@ -7,6 +7,7 @@ function e(p: Partial<TimelineEntryDTO>): TimelineEntryDTO {
   return {
     id: "x",
     entryDate: "2026-12-09",
+    createdAt: 0,
     categoryKey: "life",
     categoryColor: "#789477",
     categoryIcon: "coffee",

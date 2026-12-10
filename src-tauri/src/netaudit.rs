@@ -32,18 +32,25 @@ impl AccessEntry {
 
     /// 面向日志的一行安全文本（不含内容体）。
     pub fn safe_line(&self) -> String {
-        format!("net-access domain={} at={} reason={}", self.domain, self.ts_ms, self.reason)
+        format!(
+            "net-access domain={} at={} reason={}",
+            self.domain, self.ts_ms, self.reason
+        )
     }
 }
 
 fn sanitize_domain(raw: &str) -> String {
     // 去 scheme、path、query、fragment，只留主机名；去空白与控制字符。
     let host = raw
-        .split("://").nth(1).unwrap_or(raw)
+        .split("://")
+        .nth(1)
+        .unwrap_or(raw)
         .split(['/', '?', '#'])
         .next()
         .unwrap_or("");
-    host.chars().filter(|c| !c.is_whitespace() && !c.is_control()).collect()
+    host.chars()
+        .filter(|c| !c.is_whitespace() && !c.is_control())
+        .collect()
 }
 
 #[cfg(test)]
@@ -69,7 +76,10 @@ mod tests {
         );
         assert_eq!(e.domain, "api.example.com");
         let line = e.safe_line();
-        assert!(!line.contains("abc123secret"), "URL 中的 token 不得入日志: {line}");
+        assert!(
+            !line.contains("abc123secret"),
+            "URL 中的 token 不得入日志: {line}"
+        );
         assert!(!line.contains("/v1/send"));
     }
 

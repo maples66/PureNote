@@ -28,6 +28,47 @@ body {
   text-rendering: optimizeLegibility;
 }
 
+/* L9：细滚动条、悬停才明显，避免粗糙常驻与双滚动条视觉。 */
+.sj-content,
+.sj-sidebar,
+.sj-tl-list,
+.sj-pm-host,
+.sj-set-main {
+  scrollbar-width: thin;
+  scrollbar-color: var(--sj-line-strong) transparent;
+}
+.sj-content::-webkit-scrollbar,
+.sj-sidebar::-webkit-scrollbar,
+.sj-tl-list::-webkit-scrollbar,
+.sj-pm-host::-webkit-scrollbar,
+.sj-set-main::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+.sj-content::-webkit-scrollbar-thumb,
+.sj-sidebar::-webkit-scrollbar-thumb,
+.sj-tl-list::-webkit-scrollbar-thumb,
+.sj-pm-host::-webkit-scrollbar-thumb,
+.sj-set-main::-webkit-scrollbar-thumb {
+  background: var(--sj-line-strong);
+  border-radius: 8px;
+  border: 3px solid transparent;
+  background-clip: padding-box;
+}
+.sj-content::-webkit-scrollbar-thumb:hover,
+.sj-sidebar::-webkit-scrollbar-thumb:hover,
+.sj-tl-list::-webkit-scrollbar-thumb:hover,
+.sj-pm-host::-webkit-scrollbar-thumb:hover,
+.sj-set-main::-webkit-scrollbar-thumb:hover {
+  background: var(--sj-ink-3);
+  background-clip: padding-box;
+}
+.sj-content::-webkit-scrollbar-track,
+.sj-tl-list::-webkit-scrollbar-track,
+.sj-pm-host::-webkit-scrollbar-track {
+  background: transparent;
+}
+
 h1,
 h2,
 h3,

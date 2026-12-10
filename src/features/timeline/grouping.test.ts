@@ -6,6 +6,7 @@ function e(entryDate: string, extra?: Partial<TimelineEntryDTO>): TimelineEntryD
   return {
     id: entryDate,
     entryDate,
+    createdAt: 0,
     categoryKey: "life",
     categoryColor: "#789477",
     categoryIcon: "coffee",

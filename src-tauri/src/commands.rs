@@ -6,13 +6,13 @@
 
 use serde::Serialize;
 
+use crate::applock::{self, AppLockStatus};
+use crate::backup::{self, BackupSummary, RestorePreview};
 use crate::db::models::{
     CalendarDay, Category, CategoryCount, Entry, SaveEntryInput, SearchFilter, SearchResultPage,
     TimelineEntry,
 };
 use crate::db::{validate_snapshot, Db};
-use crate::backup::{self, BackupSummary, RestorePreview};
-use crate::applock::{self, AppLockStatus};
 use crate::error::AppError;
 use crate::media::MediaAsset;
 use crate::transfer::{self, ExportSummary, ImportPreview, ImportResult};
@@ -247,11 +247,20 @@ pub fn calendar_month(db: State<Db>, year: i32, month: i32) -> Result<Vec<Calend
 pub fn timeline_page(
     db: State<Db>,
     before_date: Option<String>,
+    before_created_at: Option<i64>,
+    before_id: Option<String>,
     limit: Option<i64>,
 ) -> Result<Vec<TimelineEntry>, AppError> {
     let lim = limit.unwrap_or(50).clamp(1, 200);
-    db.lock()
-        .map(|c| crate::db::repository::timeline_page(&c, before_date.as_deref(), lim))?
+    db.lock().map(|c| {
+        crate::db::repository::timeline_page(
+            &c,
+            before_date.as_deref(),
+            before_created_at,
+            before_id.as_deref(),
+            lim,
+        )
+    })?
 }
 
 #[tauri::command]
@@ -335,9 +344,17 @@ pub fn import_media_file(
         .and_then(|s| s.to_str())
         .unwrap_or("")
         .to_lowercase();
-    let clean: String = raw_ext.chars().filter(|c| c.is_ascii_alphanumeric()).take(6).collect();
+    let clean: String = raw_ext
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .take(6)
+        .collect();
     let ext = if clean.is_empty() {
-        if kind == "audio" { "m4a".to_string() } else { "mp4".to_string() }
+        if kind == "audio" {
+            "m4a".to_string()
+        } else {
+            "mp4".to_string()
+        }
     } else {
         clean
     };
@@ -444,10 +461,15 @@ pub fn pick_import_path(app: AppHandle) -> Option<String> {
 
 /// 导出全量数据到指定路径，返回统计摘要。
 #[tauri::command]
-pub fn export_bundle(app: AppHandle, db: State<Db>, path: String) -> Result<ExportSummary, AppError> {
+pub fn export_bundle(
+    app: AppHandle,
+    db: State<Db>,
+    path: String,
+) -> Result<ExportSummary, AppError> {
     let dir = media_dir(&app)?;
     let dest = PathBuf::from(&path);
-    db.lock().map(|c| transfer::export_bundle(&c, &dir, &dest))?
+    db.lock()
+        .map(|c| transfer::export_bundle(&c, &dir, &dest))?
 }
 
 /// 预览导入：校验包并给出与目标库的冲突/去重统计。
@@ -467,7 +489,8 @@ pub fn import_bundle(
 ) -> Result<ImportResult, AppError> {
     let dir = media_dir(&app)?;
     let src = PathBuf::from(&path);
-    db.lock().map(|c| transfer::import_bundle(&c, &dir, &src, &strategy))?
+    db.lock()
+        .map(|c| transfer::import_bundle(&c, &dir, &src, &strategy))?
 }
 
 /// 单篇导出为 Markdown / TXT 到指定路径。`format`：`md` | `txt`。
@@ -634,19 +657,22 @@ pub fn app_lock_disable(db: State<Db>, pin: String) -> Result<(), AppError> {
 /// F10：清空所有数据 —— 单事务把全部日记移入回收站（30 天可恢复），返回条目数。
 #[tauri::command]
 pub fn clear_data(db: State<Db>) -> Result<u64, AppError> {
-    db.lock().map(|c| crate::db::repository::soft_delete_all(&c))?
+    db.lock()
+        .map(|c| crate::db::repository::soft_delete_all(&c))?
 }
 
 /// F12：彻底删除回收站中的某条目（物理删行；媒体交由 GC 撤销窗口处理）。
 #[tauri::command]
 pub fn purge_entry(db: State<Db>, id: String) -> Result<(), AppError> {
-    db.lock().map(|c| crate::db::repository::purge_entry(&c, &id))?
+    db.lock()
+        .map(|c| crate::db::repository::purge_entry(&c, &id))?
 }
 
 /// F7：列出冲突副本（is_conflict=1，未删除）。
 #[tauri::command]
 pub fn list_conflicts(db: State<Db>) -> Result<Vec<crate::db::models::Entry>, AppError> {
-    db.lock().map(|c| crate::db::repository::list_conflicts(&c))?
+    db.lock()
+        .map(|c| crate::db::repository::list_conflicts(&c))?
 }
 
 /// F8：草稿键列表（`date:category`），供启动检测未保存草稿。

@@ -32,6 +32,30 @@ test.describe("§5.2 四档断点响应式", () => {
   }
 });
 
+test.describe("L2 全站内容列左边缘对齐", () => {
+  test("1440 下五个视图 .sj-page 宽度≥640 且左边缘差异≤1px", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/");
+    await page.locator(".sj-page").first().waitFor();
+    const navs = ["时间轴", "日历", "搜索", "设置", "写日记"];
+    const lefts: number[] = [];
+    for (const name of navs) {
+      await page.getByRole("complementary", { name: "主导航" }).getByLabel(name).click();
+      const box = page.locator(".sj-page").first();
+      await box.waitFor({ state: "visible" });
+      const rect = await box.evaluate((el) => {
+        const b = el.getBoundingClientRect();
+        return { left: b.left, width: b.width };
+      });
+      expect(rect.width).toBeGreaterThanOrEqual(640);
+      lefts.push(rect.left);
+    }
+    expect(lefts).toHaveLength(navs.length);
+    const spread = Math.max(...lefts) - Math.min(...lefts);
+    expect(spread).toBeLessThanOrEqual(1);
+  });
+});
+
 test.describe("§5.2 200% 字体缩放不裁切", () => {
   test("桌面 200% 缩放仍无横向溢出", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });

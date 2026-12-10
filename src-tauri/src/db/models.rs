@@ -90,6 +90,18 @@ pub struct CalendarDay {
     pub dots: Vec<CalendarDot>,
     pub extra: u32,
     pub has_media: bool,
+    /// L12：当日条目摘要（最多 3 条），用于日历详情展示标题/首句/媒体数。
+    pub entries: Vec<CalendarEntryBrief>,
+}
+
+/// 日历当日条目摘要。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CalendarEntryBrief {
+    pub id: String,
+    pub title: Option<String>,
+    pub snippet: String,
+    pub media_count: i64,
 }
 
 /// 时间轴条目（分页返回，前端按年/月分组）。封面优先级由查询计算。
@@ -98,6 +110,8 @@ pub struct CalendarDay {
 pub struct TimelineEntry {
     pub id: String,
     pub entry_date: String,
+    /// F4 复合游标：条目创建时间戳，供前端分页稳定排序。
+    pub created_at: i64,
     pub category_key: String,
     pub category_color: String,
     pub category_icon: String,

@@ -100,7 +100,9 @@ export default function CalendarPage({ onNavigate }: PageProps) {
               }
               const info = dayMap[dateKey(d)];
               const aria = `${dateKey(d)}${
-                info ? `，${info.dots.length + info.extra} 个分类${info.hasMedia ? "，含媒体" : ""}` : "，无记录"
+                info
+                  ? `，${info.dots.length + info.extra} 个分类${info.hasMedia ? "，含媒体" : ""}`
+                  : "，无记录"
               }`;
               return (
                 <button
@@ -136,6 +138,28 @@ export default function CalendarPage({ onNavigate }: PageProps) {
           const body =
             available && day ? (
               <>
+                {day.entries.length > 0 && (
+                  <div className="sj-cal-entries">
+                    {day.entries.map((en) => (
+                      <button
+                        key={en.id}
+                        type="button"
+                        className="sj-cal-entry"
+                        onClick={() =>
+                          onNavigate("write", { date: dateKey(selected), entryId: en.id })
+                        }
+                      >
+                        <span className="sj-cal-entry__title">
+                          {en.title && en.title.trim() ? en.title : "无题"}
+                        </span>
+                        {en.snippet && <span className="sj-cal-entry__snippet">{en.snippet}</span>}
+                        <span className="sj-cal-entry__meta">
+                          {en.mediaCount > 0 ? `${en.mediaCount} 个媒体` : "文字"}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <div className="sj-detail-cats">
                   {day.dots.map((dot) => (
                     <span key={dot.key} className="sj-tl-meta">

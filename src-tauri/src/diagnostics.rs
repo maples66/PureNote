@@ -3,10 +3,13 @@
 //! 只收集**安全的运行环境元信息**，绝不包含日记正文、标题、媒体内容或任何密钥/口令。
 //! 前端拿到 JSON 后触发本地下载；文件命名不含用户内容。
 
+use rusqlite::Connection;
 use serde::Serialize;
-use tauri::AppHandle;
+use tauri::{AppHandle, State};
 use tauri_plugin_dialog::{DialogExt, FilePath};
 
+use crate::applock;
+use crate::db::Db;
 use crate::error::AppError;
 use crate::logging;
 
@@ -19,6 +22,17 @@ pub struct PrivacyFlags {
     pub realtime_sync: bool,
     pub telemetry: bool,
     pub app_lock_enabled: bool,
+}
+
+/// S8：读取真实的隐私/锁状态，不再写死 false。
+/// 网络同步/遥测为「不存在的能力」→ 恒 false（本地优先）；应用锁取自本机实际开关。
+pub fn privacy_flags(conn: &Connection) -> PrivacyFlags {
+    PrivacyFlags {
+        app_lock_enabled: applock::status(conn).map(|s| s.enabled).unwrap_or(false),
+        backup_enabled: false,
+        realtime_sync: false,
+        telemetry: false,
+    }
 }
 
 /// 诊断包负载。字段固定且白名单化。
@@ -53,7 +67,8 @@ pub fn base_bundle(generated_at_ms: i64, environment_note: &str) -> DiagnosticsB
 
 /// IPC 命令：返回诊断包 JSON，由前端负责保存为文件。
 #[tauri::command]
-pub fn collect_diagnostics() -> Result<DiagnosticsBundle, crate::error::AppError> {
+pub fn collect_diagnostics(db: State<Db>) -> Result<DiagnosticsBundle, crate::error::AppError> {
+    let conn = db.lock()?;
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_err(|e| crate::error::AppError::Internal(format!("clock error: {e}")))?
@@ -64,7 +79,9 @@ pub fn collect_diagnostics() -> Result<DiagnosticsBundle, crate::error::AppError
         std::env::consts::OS,
         std::env::consts::ARCH
     );
-    Ok(base_bundle(now, &note))
+    let mut bundle = base_bundle(now, &note);
+    bundle.privacy = privacy_flags(&conn);
+    Ok(bundle)
 }
 
 fn rustc_version_note() -> &'static str {
@@ -75,7 +92,7 @@ fn rustc_version_note() -> &'static str {
 /// F11：把诊断包真正落盘 —— 弹「另存为」→ 写入 JSON → 返回真实路径（取消返回 null）。
 /// 内容仍走白名单 + `logging::redact`，绝不含正文/口令/密钥。
 #[tauri::command]
-pub fn save_diagnostics(app: AppHandle) -> Result<Option<String>, AppError> {
+pub fn save_diagnostics(app: AppHandle, db: State<Db>) -> Result<Option<String>, AppError> {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_err(|e| AppError::Internal(format!("clock error: {e}")))?
@@ -86,7 +103,11 @@ pub fn save_diagnostics(app: AppHandle) -> Result<Option<String>, AppError> {
         std::env::consts::OS,
         std::env::consts::ARCH
     );
-    let bundle = base_bundle(now, &note);
+    let mut bundle = base_bundle(now, &note);
+    {
+        let conn = db.lock()?;
+        bundle.privacy = privacy_flags(&conn);
+    } // 释放 DB 锁后再弹阻塞式保存对话框
     let default = format!("purenote-diagnostics-{}-{}.json", bundle.platform, now);
     let chosen = app
         .dialog()
@@ -99,7 +120,9 @@ pub fn save_diagnostics(app: AppHandle) -> Result<Option<String>, AppError> {
     };
     let path = match fp {
         FilePath::Path(p) => p,
-        FilePath::Url(u) => u.to_file_path().map_err(|_| AppError::Validation("无效保存路径"))?,
+        FilePath::Url(u) => u
+            .to_file_path()
+            .map_err(|_| AppError::Validation("无效保存路径"))?,
     };
     let json = serde_json::to_vec_pretty(&bundle)
         .map_err(|e| AppError::Internal(format!("encode: {e}")))?;

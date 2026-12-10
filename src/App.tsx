@@ -49,9 +49,19 @@ export default function App() {
     return () => mq.removeEventListener?.("change", onChange);
   }, [themeMode]);
 
+  // V1：顶栏主题按钮在「浅色 / 深色 / 跟随系统」间循环，不再把「跟随系统」永久改成显式值。
   const toggleTheme = useCallback(() => {
-    setSettings({ themeMode: effective === "dark" ? "light" : "dark" });
-  }, [effective]);
+    const cur = settings.themeMode;
+    const next: ThemeMode =
+      cur === "system"
+        ? effective === "dark"
+          ? "light"
+          : "dark"
+        : cur === "dark"
+          ? "light"
+          : "system"; // light → system
+    setSettings({ themeMode: next });
+  }, [settings.themeMode, effective]);
 
   const onThemeMode = useCallback((m: ThemeMode) => setSettings({ themeMode: m }), []);
 

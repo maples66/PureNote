@@ -18,8 +18,10 @@
   min-height: 0;
   padding-right: 4px;
 }
+/* L2：全站统一内容列。--wide 不再放宽到 1120，改为与其它页同一 720 列，
+   使五视图左边缘对齐（acceptance：left 差异 ≤1px）。 */
 .sj-page--wide {
-  max-width: 1120px;
+  max-width: var(--sj-content-max);
 }
 .sj-page-title {
   font-family: var(--sj-font-title);
@@ -197,6 +199,44 @@
   gap: 12px;
   align-items: center;
 }
+/* L12：日历当日条目摘要（标题/首句/媒体数） */
+.sj-cal-entries {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 12px 0 4px;
+}
+.sj-cal-entry {
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border: var(--sj-border);
+  border-radius: var(--sj-radius-container);
+  background: var(--sj-canvas);
+  color: var(--sj-ink);
+}
+.sj-cal-entry:hover {
+  background: var(--sj-surface-2);
+}
+.sj-cal-entry__title {
+  font-weight: 600;
+  font-size: 14px;
+}
+.sj-cal-entry__snippet {
+  color: var(--sj-ink-2);
+  font-size: 12px;
+  line-height: 1.5;
+  display: -webkit-box;
+  -webkit-line-clamp: 1;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.sj-cal-entry__meta {
+  color: var(--sj-ink-3);
+  font-size: 11px;
+}
 .sj-ed-removed {
   min-height: 200px;
   display: flex;
@@ -281,12 +321,15 @@
   position: relative;
 }
 
-/* 时间轴分组 */
+/* 时间轴分组（L13：分组头独立 44px 行，不再共用 150px 卡片行高造成 144px 空白） */
 .sj-tl-group-head {
+  height: 44px;
+  display: flex;
+  align-items: flex-end;
   font-size: 14px;
   font-weight: 650;
   color: var(--sj-ink);
-  margin: 20px 0 6px;
+  margin: 0;
 }
 .sj-tl-item {
   display: grid;
@@ -389,11 +432,11 @@
   min-width: 0;
 }
 
-/* 设置（§5.5 对齐网格） */
+/* 设置（§5.5 对齐网格）。L2：统一到 720 列，网格用 minmax(0,1fr) 防溢出。 */
 .sj-set-layout {
   display: grid;
-  grid-template-columns: 190px minmax(0, 660px);
-  gap: 40px;
+  grid-template-columns: 168px minmax(0, 1fr);
+  gap: 28px;
 }
 .sj-set-nav {
   display: flex;
@@ -420,7 +463,7 @@
 }
 .sj-set-row {
   display: grid;
-  grid-template-columns: 210px 190px 1fr;
+  grid-template-columns: minmax(0, 200px) minmax(0, 160px) minmax(0, 1fr);
   gap: 15px;
   align-items: center;
   padding: 13px 0;

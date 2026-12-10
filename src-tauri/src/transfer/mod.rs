@@ -272,7 +272,11 @@ fn collect_data(conn: &Connection) -> Result<BundleData, AppError> {
 // ---------- 导出 ----------
 
 /// 生成 `.sujian` 包写到 `dest`。返回统计摘要。
-pub fn export_bundle(conn: &Connection, media_dir: &Path, dest: &Path) -> Result<ExportSummary, AppError> {
+pub fn export_bundle(
+    conn: &Connection,
+    media_dir: &Path,
+    dest: &Path,
+) -> Result<ExportSummary, AppError> {
     let data_json = build_data_json(conn)?;
     let media = media_parts(conn, media_dir)?;
     write_bundle_from_parts(dest, &data_json, &media)
@@ -285,14 +289,15 @@ pub(crate) fn build_data_json(conn: &Connection) -> Result<Vec<u8>, AppError> {
 }
 
 /// 列出媒体资源文件 `(name, bytes)`（磁盘缺失者跳过），供 `.sujian` / 加密包打包。
-pub(crate) fn media_parts(conn: &Connection, media_dir: &Path) -> Result<Vec<(String, Vec<u8>)>, AppError> {
+pub(crate) fn media_parts(
+    conn: &Connection,
+    media_dir: &Path,
+) -> Result<Vec<(String, Vec<u8>)>, AppError> {
     let names: Vec<String> = {
         let mut s = conn
             .prepare("SELECT path FROM media_assets")
             .map_err(db_err)?;
-        let rows = s
-            .query_map([], |r| r.get::<_, String>(0))
-            .map_err(db_err)?;
+        let rows = s.query_map([], |r| r.get::<_, String>(0)).map_err(db_err)?;
         rows.collect::<Result<Vec<_>, _>>().map_err(db_err)?
     };
     let mut out = Vec::new();
@@ -391,7 +396,10 @@ const MAX_TOTAL_BYTES: u64 = 2 * 1024 * 1024 * 1024; // 包内总量上限 2 GiB
 const MAX_FILES: usize = 500_000;
 const MAX_ROWS: usize = 1_000_000;
 
-fn read_zip_bytes(archive: &mut ZipArchive<BufReader<File>>, name: &str) -> Result<Vec<u8>, AppError> {
+fn read_zip_bytes(
+    archive: &mut ZipArchive<BufReader<File>>,
+    name: &str,
+) -> Result<Vec<u8>, AppError> {
     let mut f = archive
         .by_name(name)
         .map_err(|_| AppError::Validation("包内缺少必需文件"))?;
@@ -408,7 +416,9 @@ fn read_zip_bytes(archive: &mut ZipArchive<BufReader<File>>, name: &str) -> Resu
 
 /// 打开 `.sujian`，校验 manifest（格式/版本 + 每个成员 SHA-256），返回已解析的 `BundleData`。
 /// 校验不通过 → `VALIDATION`，绝不返回部分数据。
-fn open_and_validate(source: &Path) -> Result<(ZipArchive<BufReader<File>>, BundleData, Manifest), AppError> {
+fn open_and_validate(
+    source: &Path,
+) -> Result<(ZipArchive<BufReader<File>>, BundleData, Manifest), AppError> {
     let file = File::open(source).map_err(|_| AppError::NotFound {
         what: "import bundle file",
     })?;
@@ -432,10 +442,16 @@ fn open_and_validate(source: &Path) -> Result<(ZipArchive<BufReader<File>>, Bund
     for fe in &manifest.files {
         let bytes = read_zip_bytes(&mut archive, &fe.path)?;
         if bytes.len() as u64 != fe.bytes {
-            return Err(AppError::ValidationMsg(format!("包内容长度不符: {}", fe.path)));
+            return Err(AppError::ValidationMsg(format!(
+                "包内容长度不符: {}",
+                fe.path
+            )));
         }
         if sha256_hex(&bytes) != fe.sha256 {
-            return Err(AppError::ValidationMsg(format!("包内容校验失败: {}", fe.path)));
+            return Err(AppError::ValidationMsg(format!(
+                "包内容校验失败: {}",
+                fe.path
+            )));
         }
     }
 
@@ -525,7 +541,11 @@ pub fn preview_import(conn: &Connection, source: &Path) -> Result<ImportPreview,
     let mut new_categories = 0i64;
     for c in &data.categories {
         let exists: Option<i64> = conn
-            .query_row("SELECT 1 FROM categories WHERE key=?1", params![c.key], |r| r.get(0))
+            .query_row(
+                "SELECT 1 FROM categories WHERE key=?1",
+                params![c.key],
+                |r| r.get(0),
+            )
             .optional()
             .map_err(db_err)?;
         if exists.is_none() {
@@ -553,7 +573,11 @@ pub fn preview_import(conn: &Connection, source: &Path) -> Result<ImportPreview,
     let mut duplicate_media = 0i64;
     for m in &data.media {
         let exists: Option<i64> = conn
-            .query_row("SELECT 1 FROM media_assets WHERE sha256=?1", params![m.sha256], |r| r.get(0))
+            .query_row(
+                "SELECT 1 FROM media_assets WHERE sha256=?1",
+                params![m.sha256],
+                |r| r.get(0),
+            )
             .optional()
             .map_err(db_err)?;
         if exists.is_some() {
@@ -575,9 +599,18 @@ pub fn preview_import(conn: &Connection, source: &Path) -> Result<ImportPreview,
 
 /// 导入 `.sujian`。`strategy`：`"skip"` 跳过冲突正式槽位，`"conflict"` 冲突项降级为可见副本。
 /// 全程单事务；失败回滚并清理本次新建的媒体文件。
-pub fn import_bundle(conn: &Connection, media_dir: &Path, source: &Path, strategy: &str) -> Result<ImportResult, AppError> {
+pub fn import_bundle(
+    conn: &Connection,
+    media_dir: &Path,
+    source: &Path,
+    strategy: &str,
+) -> Result<ImportResult, AppError> {
     let (mut archive, data, _manifest) = open_and_validate(source)?;
-    let strategy = if strategy == "skip" { "skip" } else { "conflict" };
+    let strategy = if strategy == "skip" {
+        "skip"
+    } else {
+        "conflict"
+    };
     fs::create_dir_all(media_dir).map_err(|e| AppError::Internal(format!("mkdir media: {e}")))?;
 
     // 先把媒体字节读入内存（含 zip 读取，失败即在此中断，尚未改动 DB）。
@@ -635,7 +668,8 @@ pub fn import_bundle(conn: &Connection, media_dir: &Path, source: &Path, strateg
                 let dest = media_dir.join(&m.name);
                 let created = !dest.exists();
                 if created {
-                    fs::write(&dest, bytes).map_err(|e| AppError::Internal(format!("write media: {e}")))?;
+                    fs::write(&dest, bytes)
+                        .map_err(|e| AppError::Internal(format!("write media: {e}")))?;
                     staged.push(dest.clone());
                 }
             }
@@ -666,7 +700,11 @@ pub fn import_bundle(conn: &Connection, media_dir: &Path, source: &Path, strateg
         for e in &data.entries {
             let mut final_id = e.id.clone();
             let id_taken: Option<i64> = tx
-                .query_row("SELECT 1 FROM entries WHERE id=?1", params![final_id], |r| r.get(0))
+                .query_row(
+                    "SELECT 1 FROM entries WHERE id=?1",
+                    params![final_id],
+                    |r| r.get(0),
+                )
                 .optional()
                 .map_err(db_err)?;
             if id_taken.is_some() {
@@ -754,15 +792,20 @@ pub fn import_bundle(conn: &Connection, media_dir: &Path, source: &Path, strateg
 
 fn final_id_present(tx: &Connection, id: &str) -> Result<bool, AppError> {
     Ok(tx
-        .query_row("SELECT 1 FROM entries WHERE id=?1", params![id], |r| r.get::<_, i64>(0))
+        .query_row("SELECT 1 FROM entries WHERE id=?1", params![id], |r| {
+            r.get::<_, i64>(0)
+        })
         .optional()
         .map_err(db_err)?
         .is_some())
 }
 
 fn index_fts(conn: &Connection, entry_id: &str, hay: &str) -> Result<(), AppError> {
-    conn.execute("DELETE FROM entries_fts WHERE entry_id=?1", params![entry_id])
-        .map_err(db_err)?;
+    conn.execute(
+        "DELETE FROM entries_fts WHERE entry_id=?1",
+        params![entry_id],
+    )
+    .map_err(db_err)?;
     conn.execute(
         "INSERT INTO entries_fts(entry_id, search_text) VALUES (?1, ?2)",
         params![entry_id, hay],
@@ -777,16 +820,24 @@ fn db_err(e: rusqlite::Error) -> AppError {
 
 /// 单篇导出：`format` = `"md"` | `"txt"`。返回文件内容（含标题/日期/分类抬头）。
 /// 媒体节点经 mediaId→文件名映射解析（二进制与正文分离，此处只产出引用名）。
-pub fn export_entry_document(conn: &Connection, entry_id: &str, format: &str) -> Result<String, AppError> {
-    let (title, entry_date, category_key, body_json): (Option<String>, String, String, String) = conn
-        .query_row(
+pub fn export_entry_document(
+    conn: &Connection,
+    entry_id: &str,
+    format: &str,
+) -> Result<String, AppError> {
+    let (title, entry_date, category_key, body_json): (Option<String>, String, String, String) =
+        conn.query_row(
             "SELECT title, entry_date, category_key, body_json FROM entries WHERE id=?1",
             params![entry_id],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
         )
         .map_err(|_| AppError::NotFound { what: "entry" })?;
     let category_label: String = conn
-        .query_row("SELECT label FROM categories WHERE key=?1", params![category_key], |r| r.get(0))
+        .query_row(
+            "SELECT label FROM categories WHERE key=?1",
+            params![category_key],
+            |r| r.get(0),
+        )
         .optional()
         .map_err(db_err)?
         .unwrap_or_else(|| category_key.clone());
@@ -801,7 +852,11 @@ pub fn export_entry_document(conn: &Connection, entry_id: &str, format: &str) ->
             .query_map([], |r| {
                 let id: String = r.get(0)?;
                 let path: String = r.get(1)?;
-                let name = Path::new(&path).file_name().and_then(|s| s.to_str()).unwrap_or("").to_string();
+                let name = Path::new(&path)
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("")
+                    .to_string();
                 Ok((id, name))
             })
             .map_err(db_err)?;
@@ -814,12 +869,21 @@ pub fn export_entry_document(conn: &Connection, entry_id: &str, format: &str) ->
 
     if format == "txt" {
         let body = markdown::to_plain_text(&body_json)?;
-        let head = format!("{} · {} · {}", entry_date, category_label, title.clone().unwrap_or_default());
+        let head = format!(
+            "{} · {} · {}",
+            entry_date,
+            category_label,
+            title.clone().unwrap_or_default()
+        );
         return Ok(format!("{head}\n\n{body}").trim().to_string());
     }
     let body = markdown::to_markdown(&body_json, &lookup)?;
     let heading = title.unwrap_or_else(|| "无标题".to_string());
-    Ok(format!("# {heading}\n\n> {entry_date} · {category_label}\n\n{body}").trim().to_string())
+    Ok(
+        format!("# {heading}\n\n> {entry_date} · {category_label}\n\n{body}")
+            .trim()
+            .to_string(),
+    )
 }
 
 #[cfg(test)]
@@ -900,14 +964,22 @@ mod tests {
             params![sha, media.join(format!("{sha}.webp")).to_string_lossy()],
         )
         .unwrap();
-        c.execute("INSERT INTO entry_media(entry_id, media_id) VALUES(?1,'mm')", params![e.id]).unwrap();
+        c.execute(
+            "INSERT INTO entry_media(entry_id, media_id) VALUES(?1,'mm')",
+            params![e.id],
+        )
+        .unwrap();
 
         let bundle = dir.join("g.sujian");
         export_bundle(&c, &media, &bundle).unwrap();
-        let before: i64 = c.query_row("SELECT COUNT(*) FROM entry_media", [], |r| r.get(0)).unwrap();
+        let before: i64 = c
+            .query_row("SELECT COUNT(*) FROM entry_media", [], |r| r.get(0))
+            .unwrap();
         // 再导入同一库：条目 id 冲突被重映射，媒体按 sha 复用；关联应挂到重映射后的新条目。
         import_bundle(&c, &media, &bundle, "conflict").unwrap();
-        let after: i64 = c.query_row("SELECT COUNT(*) FROM entry_media", [], |r| r.get(0)).unwrap();
+        let after: i64 = c
+            .query_row("SELECT COUNT(*) FROM entry_media", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(after, before + 1, "重映射条目应保留其媒体关联");
         let _ = fs::remove_dir_all(&dir);
     }
@@ -920,7 +992,10 @@ mod tests {
         write_bundle_from_parts(&bundle, &data_json, &[]).unwrap();
         let dst = conn();
         let r = import_bundle(&dst, &dir.join("m2"), &bundle, "conflict");
-        assert!(matches!(r, Err(AppError::Validation(_))), "非法日期应被拒: {r:?}");
+        assert!(
+            matches!(r, Err(AppError::Validation(_))),
+            "非法日期应被拒: {r:?}"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -983,9 +1058,19 @@ mod tests {
 
         // 日期 + 正文完整一致
         for date in ["2026-01-01", "2026-01-02", "2026-01-03"] {
-            let got = repository::get_entry_by_date_category(&dst, date, if date == "2026-01-02" { "work" } else if date == "2026-01-03" { "study" } else { "life" })
-                .unwrap()
-                .expect("entry after roundtrip");
+            let got = repository::get_entry_by_date_category(
+                &dst,
+                date,
+                if date == "2026-01-02" {
+                    "work"
+                } else if date == "2026-01-03" {
+                    "study"
+                } else {
+                    "life"
+                },
+            )
+            .unwrap()
+            .expect("entry after roundtrip");
             let orig = repository::get_entry_by_date_category(&src, date, &got.category_key)
                 .unwrap()
                 .unwrap();
@@ -1052,7 +1137,11 @@ mod tests {
             params![sha, media.join(format!("{sha}.webp")).to_string_lossy()],
         )
         .unwrap();
-        c.execute("INSERT INTO entry_media(entry_id, media_id) VALUES(?1,'mm1')", params![e.id]).unwrap();
+        c.execute(
+            "INSERT INTO entry_media(entry_id, media_id) VALUES(?1,'mm1')",
+            params![e.id],
+        )
+        .unwrap();
 
         let bundle = dir.join("d.sujian");
         let sum = export_bundle(&c, &media, &bundle).unwrap();
@@ -1062,7 +1151,9 @@ mod tests {
         let res = import_bundle(&c, &media, &bundle, "conflict").unwrap();
         assert_eq!(res.media_reused, 1, "同 sha 媒体应复用");
         assert_eq!(res.media_imported, 0);
-        let rows: i64 = c.query_row("SELECT COUNT(*) FROM media_assets", [], |r| r.get(0)).unwrap();
+        let rows: i64 = c
+            .query_row("SELECT COUNT(*) FROM media_assets", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(rows, 1);
         let _ = fs::remove_dir_all(&dir);
     }
@@ -1085,10 +1176,14 @@ mod tests {
         fs::write(&bad, &corrupted).unwrap();
 
         let dst = conn();
-        let before: i64 = dst.query_row("SELECT COUNT(*) FROM entries", [], |r| r.get(0)).unwrap();
+        let before: i64 = dst
+            .query_row("SELECT COUNT(*) FROM entries", [], |r| r.get(0))
+            .unwrap();
         let r = import_bundle(&dst, &dir.join("m"), &bad, "conflict");
         assert!(r.is_err(), "损坏包必须被拒绝");
-        let after: i64 = dst.query_row("SELECT COUNT(*) FROM entries", [], |r| r.get(0)).unwrap();
+        let after: i64 = dst
+            .query_row("SELECT COUNT(*) FROM entries", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(before, after, "校验失败不得改动数据库");
 
         let _ = fs::remove_dir_all(&dir);
@@ -1099,23 +1194,30 @@ mod tests {
         let src = conn();
         // 一条内置分类日记（将在目标端制造同槽冲突）+ 一条自定义分类日记（目标端缺该分类）。
         let life = repository::entry_get_or_create(&src, "2026-03-01", "life").unwrap();
-        repository::save_entry(&src, &SaveEntryInput {
-            id: life.id,
-            title: None,
-            body_json: "{}".into(),
-            plain_text: "生活".into(),
-            expected_revision: None,
-        })
+        repository::save_entry(
+            &src,
+            &SaveEntryInput {
+                id: life.id,
+                title: None,
+                body_json: "{}".into(),
+                plain_text: "生活".into(),
+                expected_revision: None,
+            },
+        )
         .unwrap();
-        let custom = repository::add_category(&src, "宠物", "var(--sj-cat-custom)", "bookmark").unwrap();
+        let custom =
+            repository::add_category(&src, "宠物", "var(--sj-cat-custom)", "bookmark").unwrap();
         let pet = repository::entry_get_or_create(&src, "2026-03-02", &custom.key).unwrap();
-        repository::save_entry(&src, &SaveEntryInput {
-            id: pet.id,
-            title: None,
-            body_json: "{}".into(),
-            plain_text: "猫咪".into(),
-            expected_revision: None,
-        })
+        repository::save_entry(
+            &src,
+            &SaveEntryInput {
+                id: pet.id,
+                title: None,
+                body_json: "{}".into(),
+                plain_text: "猫咪".into(),
+                expected_revision: None,
+            },
+        )
         .unwrap();
         let dir = tmp("preview");
         let bundle = dir.join("f.sujian");

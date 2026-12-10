@@ -88,7 +88,8 @@ export default function Editor({
       try {
         const savedDoc = createOnMount ? await session.createLocal() : await session.open();
         if (disposed) return;
-        if (apiRef) apiRef.current = { remove: () => session.remove(), currentId: () => session.id };
+        if (apiRef)
+          apiRef.current = { remove: () => session.remove(), currentId: () => session.id };
         const draft = createOnMount ? null : await session.takeDraft();
         if (disposed) return;
         // 仅当草稿比已保存版本更新时才用草稿（保存成功后已清除草稿，正常不会有陈旧草稿）。
@@ -202,10 +203,18 @@ export default function Editor({
     const rect = ctrlRef.current?.selectionRect();
     const surface = surfaceRef.current?.getBoundingClientRect();
     if (!rect || !surface) return null;
-    return {
-      top: Math.max(0, rect.top - surface.top - 42),
-      left: Math.max(4, rect.left - surface.left - 60),
-    } as const;
+    // L8：选区贴近首行、上方空间不足（<48px）时翻到选区下方，避免气泡压住第一行文字；
+    // 左右都限制在表面容器内（≤60 内缩），滚动后仍贴合。
+    const BUBBLE_H = 40;
+    const GAP = 6;
+    const spaceAbove = rect.top - surface.top;
+    const placeBelow = spaceAbove < BUBBLE_H + GAP + 8;
+    const top = placeBelow
+      ? Math.min(rect.bottom - surface.top + GAP, surface.height - BUBBLE_H)
+      : Math.max(GAP, spaceAbove - BUBBLE_H - GAP);
+    const w = 150; // 近似气泡宽度，用于把水平位置夹在容器内
+    const left = Math.max(4, Math.min(rect.left - surface.left - 60, surface.width - w - 4));
+    return { top, left } as const;
   })();
 
   return (

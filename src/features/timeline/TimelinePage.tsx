@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Chip, EmptyState } from "../../components";
 import { isTauri, timelinePage } from "../../ipc/client";
 import type { TimelineEntryDTO } from "../../ipc/types";
@@ -10,40 +10,57 @@ import { groupByDay, groupTimelineEntries } from "./grouping";
 import "../pages.css";
 
 const PAGE = 30;
-const ROW_H = 150;
+const HEAD_H = 44;
+const DAY_H = 150;
+
+/** F4：复合游标 (entryDate, createdAt, id)，避免同日多分类在分页中途被跳过。 */
+type Cursor = { entryDate: string; createdAt: number; id: string } | null;
 
 type Row =
   | { key: string; kind: "head"; label: string }
   | { key: string; kind: "day"; day: ReturnType<typeof groupByDay>[number] };
 
-/** 时间轴：按年/月倒序分组、同日多分类卡片内切换；定高虚拟滚动 + 触底加载。 */
+/** 时间轴：按年/月倒序分组、同日多分类卡片内切换；变高虚拟滚动 + 触底加载。 */
 export default function TimelinePage({ onNavigate }: PageProps) {
   const categories = useCategories();
   const [filter, setFilter] = useState("all");
   const [entries, setEntries] = useState<TimelineEntryDTO[]>([]);
-  const [cursor, setCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const cursorRef = useRef<Cursor>(null);
+  const loadingRef = useRef(false);
   const available = isTauri();
 
   const load = useCallback(
-    (before?: string) => {
-      if (!available || loading) return;
+    (cursor: Cursor) => {
+      if (!available || loadingRef.current) return;
+      loadingRef.current = true;
       setLoading(true);
-      timelinePage(before ?? null, PAGE)
+      timelinePage(cursor, PAGE)
         .then((page) => {
-          setEntries((prev) => (before ? [...prev, ...page] : page));
-          setCursor(page.length < PAGE ? null : (page[page.length - 1]?.entryDate ?? null));
+          setEntries((prev) => (cursor ? [...prev, ...page] : page));
+          const last = page[page.length - 1];
+          cursorRef.current =
+            page.length < PAGE || !last
+              ? null
+              : { entryDate: last.entryDate, createdAt: last.createdAt, id: last.id };
           setLoaded(true);
         })
         .catch(() => setLoaded(true))
-        .finally(() => setLoading(false));
+        .finally(() => {
+          loadingRef.current = false;
+          setLoading(false);
+        });
     },
-    [available, loading],
+    [available],
   );
 
   useEffect(() => {
-    load();
+    load(null);
+  }, [load]);
+
+  const loadMore = useCallback(() => {
+    if (cursorRef.current) load(cursorRef.current);
   }, [load]);
 
   const rows = useMemo<Row[]>(() => {
@@ -120,9 +137,10 @@ export default function TimelinePage({ onNavigate }: PageProps) {
         <VirtualList
           className="sj-tl-list"
           items={rows}
-          itemHeight={ROW_H}
+          keyOf={(r) => r.key}
+          itemHeight={(r) => (r.kind === "head" ? HEAD_H : DAY_H)}
           renderItem={renderRow}
-          onEndReached={() => cursor && load(cursor)}
+          onEndReached={loadMore}
         />
       )}
     </section>

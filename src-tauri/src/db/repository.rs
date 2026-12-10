@@ -4,8 +4,8 @@
 use rusqlite::{params, Connection, OptionalExtension};
 
 use super::models::{
-    CalendarDay, CalendarDot, Category, Entry, SearchFilter, SearchHit, SearchResultPage,
-    TimelineEntry,
+    CalendarDay, CalendarDot, CalendarEntryBrief, Category, Entry, SearchFilter, SearchHit,
+    SearchResultPage, TimelineEntry,
 };
 use crate::error::AppError;
 use crate::time;
@@ -136,7 +136,9 @@ pub fn delete_category(
             .prepare("SELECT id, entry_date, is_conflict FROM entries WHERE category_key=?1")
             .map_err(db_err)?;
         let rows = s
-            .query_map(params![source_key], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .query_map(params![source_key], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            })
             .map_err(db_err)?;
         rows.collect::<Result<Vec<_>, _>>().map_err(db_err)?
     };
@@ -152,7 +154,11 @@ pub fn delete_category(
                     |r| r.get(0),
                 )
                 .map_err(db_err)?;
-            if collision > 0 { 1 } else { 0 }
+            if collision > 0 {
+                1
+            } else {
+                0
+            }
         };
         tx.execute(
             "UPDATE entries SET category_key=?2, is_conflict=?3, updated_at=?4 WHERE id=?1",
@@ -307,19 +313,24 @@ fn walk_media(node: &serde_json::Value, out: &mut Vec<String>) {
 /// 差量同步 entry↔media 关联；仅关联真实存在的媒体（避免悬挂引用触发 FK 失败）。
 fn sync_entry_media(conn: &Connection, entry_id: &str, ids: &[String]) -> Result<(), AppError> {
     if ids.is_empty() {
-        conn.execute("DELETE FROM entry_media WHERE entry_id=?1", params![entry_id])
-            .map_err(db_err)?;
+        conn.execute(
+            "DELETE FROM entry_media WHERE entry_id=?1",
+            params![entry_id],
+        )
+        .map_err(db_err)?;
         return Ok(());
     }
     let placeholders = vec!["?"; ids.len()].join(",");
-    let sql = format!("DELETE FROM entry_media WHERE entry_id=? AND media_id NOT IN ({placeholders})");
+    let sql =
+        format!("DELETE FROM entry_media WHERE entry_id=? AND media_id NOT IN ({placeholders})");
     let eid = entry_id.to_string();
     let mut del = conn.prepare(&sql).map_err(db_err)?;
     let mut params: Vec<&dyn rusqlite::ToSql> = vec![&eid];
     for id in ids {
         params.push(id);
     }
-    del.execute(rusqlite::params_from_iter(params)).map_err(db_err)?;
+    del.execute(rusqlite::params_from_iter(params))
+        .map_err(db_err)?;
     drop(del);
     for id in ids {
         conn.execute(
@@ -413,8 +424,12 @@ pub fn restore_entry(conn: &Connection, id: &str) -> Result<Entry, AppError> {
     index_fts(
         &tx,
         id,
-        &tx.query_row("SELECT search_text FROM entries WHERE id=?1", params![id], |r| r.get::<_, String>(0))
-            .map_err(db_err)?,
+        &tx.query_row(
+            "SELECT search_text FROM entries WHERE id=?1",
+            params![id],
+            |r| r.get::<_, String>(0),
+        )
+        .map_err(db_err)?,
     )?;
     tx.commit().map_err(db_err)?;
     get_entry(conn, id)
@@ -724,10 +739,11 @@ pub fn calendar_month(
     let mut stmt = conn
         .prepare(
             "SELECT e.entry_date, c.key, c.color,
-                    (SELECT COUNT(*) FROM entry_media em WHERE em.entry_id = e.id) AS mc
+                    (SELECT COUNT(*) FROM entry_media em WHERE em.entry_id = e.id) AS mc,
+                    e.id, e.title, substr(e.search_text, 1, 80)
              FROM entries e JOIN categories c ON c.key = e.category_key
              WHERE e.deleted_at IS NULL AND e.is_conflict = 0 AND e.entry_date BETWEEN ?1 AND ?2
-             ORDER BY e.entry_date ASC, c.sort_order ASC",
+             ORDER BY e.entry_date ASC, c.sort_order ASC, e.created_at ASC",
         )
         .map_err(db_err)?;
     let rows = stmt
@@ -737,13 +753,22 @@ pub fn calendar_month(
                 r.get::<_, String>(1)?,
                 r.get::<_, String>(2)?,
                 r.get::<_, i64>(3)?,
+                r.get::<_, String>(4)?,
+                r.get::<_, Option<String>>(5)?,
+                r.get::<_, String>(6)?,
             ))
         })
         .map_err(db_err)?;
 
     let mut days: Vec<CalendarDay> = Vec::new();
     for row in rows {
-        let (date, key, color, mc) = row.map_err(db_err)?;
+        let (date, key, color, mc, id, title, snippet) = row.map_err(db_err)?;
+        let brief = CalendarEntryBrief {
+            id,
+            title,
+            snippet,
+            media_count: mc,
+        };
         match days.last_mut() {
             Some(day) if day.date == date => {
                 if !day.dots.iter().any(|d| d.key == key) {
@@ -752,20 +777,25 @@ pub fn calendar_month(
                 if mc > 0 {
                     day.has_media = true;
                 }
+                day.entries.push(brief);
             }
             _ => days.push(CalendarDay {
                 date,
                 dots: vec![CalendarDot { key, color }],
                 extra: 0,
                 has_media: mc > 0,
+                entries: vec![brief],
             }),
         }
     }
-    // 色点上限 3，其余并入 +N。
+    // 色点上限 3，其余并入 +N；当日条目摘要上限 3。
     for day in days.iter_mut() {
         if day.dots.len() > 3 {
             day.extra = (day.dots.len() - 3) as u32;
             day.dots.truncate(3);
+        }
+        if day.entries.len() > 3 {
+            day.entries.truncate(3);
         }
     }
     Ok(days)
@@ -773,10 +803,13 @@ pub fn calendar_month(
 
 // ---------- 时间轴 ----------
 
-/// 时间轴分页（游标 `before_date`；返回按日期倒序的一页）。封面优先级 video>image>audio。
+/// 时间轴分页（复合游标 `before_date/before_created_at/before_id`；返回按日期倒序的一页）。
+/// 封面优先级 video>image>audio。同日多分类用 (entry_date, created_at, id) 稳定翻页，不漏项。
 pub fn timeline_page(
     conn: &Connection,
     before_date: Option<&str>,
+    before_created_at: Option<i64>,
+    before_id: Option<&str>,
     limit: i64,
 ) -> Result<Vec<TimelineEntry>, AppError> {
     let mut stmt = conn
@@ -792,30 +825,35 @@ pub fn timeline_page(
                       WHERE em.entry_id = e.id
                       GROUP BY ma.kind
                       ORDER BY CASE ma.kind WHEN 'video' THEN 0 WHEN 'image' THEN 1 ELSE 2 END
-                      LIMIT 1) AS cover_path
+                      LIMIT 1) AS cover_path,
+                    e.created_at
              FROM entries e JOIN categories c ON c.key = e.category_key
              WHERE e.deleted_at IS NULL AND e.is_conflict = 0
-               AND (?1 IS NULL OR e.entry_date < ?1)
-             ORDER BY e.entry_date DESC, e.created_at DESC
-             LIMIT ?2",
+               AND (?1 IS NULL OR (e.entry_date, e.created_at, e.id) < (?1, ?2, ?3))
+             ORDER BY e.entry_date DESC, e.created_at DESC, e.id DESC
+             LIMIT ?4",
         )
         .map_err(db_err)?;
     let rows = stmt
-        .query_map(params![before_date, limit], |r| {
-            let hay: String = r.get(6)?;
-            Ok(TimelineEntry {
-                id: r.get(0)?,
-                entry_date: r.get(1)?,
-                category_key: r.get(2)?,
-                category_color: r.get(3)?,
-                category_icon: r.get(4)?,
-                title: r.get(5)?,
-                snippet: hay.chars().take(120).collect(),
-                media_count: r.get(7)?,
-                cover_kind: r.get(8)?,
-                cover_path: r.get(9)?,
-            })
-        })
+        .query_map(
+            params![before_date, before_created_at, before_id, limit],
+            |r| {
+                let hay: String = r.get(6)?;
+                Ok(TimelineEntry {
+                    id: r.get(0)?,
+                    entry_date: r.get(1)?,
+                    created_at: r.get(10)?,
+                    category_key: r.get(2)?,
+                    category_color: r.get(3)?,
+                    category_icon: r.get(4)?,
+                    title: r.get(5)?,
+                    snippet: hay.chars().take(120).collect(),
+                    media_count: r.get(7)?,
+                    cover_kind: r.get(8)?,
+                    cover_path: r.get(9)?,
+                })
+            },
+        )
         .map_err(db_err)?;
     rows.collect::<Result<Vec<_>, _>>().map_err(db_err)
 }
@@ -963,7 +1001,8 @@ mod tests {
             [],
         )
         .unwrap();
-        let body = "{\"type\":\"doc\",\"content\":[{\"type\":\"image\",\"attrs\":{\"mediaId\":\"m1\"}}]}";
+        let body =
+            "{\"type\":\"doc\",\"content\":[{\"type\":\"image\",\"attrs\":{\"mediaId\":\"m1\"}}]}";
         save_entry(
             &c,
             &SaveEntryInput {
@@ -976,7 +1015,11 @@ mod tests {
         )
         .unwrap();
         let n: i64 = c
-            .query_row("SELECT COUNT(*) FROM entry_media WHERE entry_id=?1", params![e.id], |r| r.get(0))
+            .query_row(
+                "SELECT COUNT(*) FROM entry_media WHERE entry_id=?1",
+                params![e.id],
+                |r| r.get(0),
+            )
             .unwrap();
         assert_eq!(n, 1, "正文图片应写入 entry_media");
         // 移除图片节点 → 关联应被清除
@@ -992,7 +1035,11 @@ mod tests {
         )
         .unwrap();
         let n2: i64 = c
-            .query_row("SELECT COUNT(*) FROM entry_media WHERE entry_id=?1", params![e.id], |r| r.get(0))
+            .query_row(
+                "SELECT COUNT(*) FROM entry_media WHERE entry_id=?1",
+                params![e.id],
+                |r| r.get(0),
+            )
             .unwrap();
         assert_eq!(n2, 0, "删除图片节点应清除关联");
     }
@@ -1019,7 +1066,10 @@ mod tests {
         assert!(!snip.contains("<script"), "{snip}");
         // 用户内容里的 < > 必须被转义，唯一可信标签是我们插入的 <mark>。
         let without_mark = snip.replace("<mark>", "").replace("</mark>", "");
-        assert!(!without_mark.contains('<') && !without_mark.contains('>'), "残留未转义尖括号: {snip}");
+        assert!(
+            !without_mark.contains('<') && !without_mark.contains('>'),
+            "残留未转义尖括号: {snip}"
+        );
     }
 
     #[test]
@@ -1064,7 +1114,11 @@ mod tests {
     #[test]
     fn soft_delete_all_moves_entries_to_trash() {
         let c = fresh();
-        for (d, cat) in [("2026-07-01", "life"), ("2026-07-02", "work"), ("2026-07-03", "life")] {
+        for (d, cat) in [
+            ("2026-07-01", "life"),
+            ("2026-07-02", "work"),
+            ("2026-07-03", "life"),
+        ] {
             let e = entry_get_or_create(&c, d, cat).unwrap();
             save_entry(
                 &c,
@@ -1211,14 +1265,26 @@ mod tests {
         add_media(&c, &d1.id, "image", "s-img");
         add_media(&c, &d1.id, "video", "s-vid");
 
-        let all = timeline_page(&c, None, 50).unwrap();
+        let all = timeline_page(&c, None, None, None, 50).unwrap();
         assert_eq!(all[0].entry_date, "2026-12-02"); // 倒序
         assert_eq!(all[1].cover_kind.as_deref(), Some("video"));
         assert_eq!(all[1].media_count, 2);
-        // 游标分页：仅取 12-01 之前的更少
-        let before = timeline_page(&c, Some("2026-12-02"), 50).unwrap();
-        assert_eq!(before.len(), 1);
-        assert_eq!(before[0].entry_date, "2026-12-01");
+        // 复合游标分页：取一页后以 (date, created_at, id) 续翻，不漏 12-01。
+        let p1 = timeline_page(&c, None, None, None, 1).unwrap();
+        assert_eq!(p1.len(), 1);
+        assert_eq!(p1[0].entry_date, "2026-12-02");
+        let last = &p1[0];
+        let p2 = timeline_page(
+            &c,
+            Some(&last.entry_date),
+            Some(last.created_at),
+            Some(&last.id),
+            1,
+        )
+        .unwrap();
+        assert_eq!(p2.len(), 1);
+        assert_eq!(p2[0].entry_date, "2026-12-01");
+        assert_eq!(p2[0].id, all[1].id); // 与全量第二项一致，证明游标未漏/未重
     }
 
     #[test]
@@ -1401,7 +1467,7 @@ mod tests {
         let days = calendar_month(&c, 2026, 6).unwrap();
         let cal_ms = t1.elapsed().as_millis();
         let t2 = Instant::now();
-        let page = timeline_page(&c, None, 50).unwrap();
+        let page = timeline_page(&c, None, None, None, 50).unwrap();
         let tl_ms = t2.elapsed().as_millis();
         // 合理数据规模下查询应远快于种子写入
         assert!(page.len() <= 50);

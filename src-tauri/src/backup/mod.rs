@@ -66,7 +66,7 @@ impl Default for KdfParams {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct WrappedKey {
-    nonce: String, // base64
+    nonce: String,      // base64
     ciphertext: String, // base64
 }
 
@@ -74,7 +74,7 @@ struct WrappedKey {
 #[serde(rename_all = "camelCase")]
 struct ObjectMeta {
     id: String,
-    kind: String, // "data" | "media"
+    kind: String,  // "data" | "media"
     nonce: String, // base64
     ct_sha256: String,
     ct_bytes: u64,
@@ -133,7 +133,11 @@ fn sha256_hex(bytes: &[u8]) -> String {
     h.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }
 
-pub(crate) fn derive_mk(password: &str, salt: &[u8], kdf: &KdfParams) -> Result<[u8; 32], AppError> {
+pub(crate) fn derive_mk(
+    password: &str,
+    salt: &[u8],
+    kdf: &KdfParams,
+) -> Result<[u8; 32], AppError> {
     let params = Params::new(kdf.m_kib, kdf.t, kdf.p, Some(32))
         .map_err(|e| AppError::Internal(format!("kdf params: {e}")))?;
     let argo = Argon2::new(Algorithm::Argon2id, Version::V0x13, params);
@@ -160,7 +164,12 @@ fn wrap_aad(snapshot_id: &str) -> Vec<u8> {
     format!("{snapshot_id}|v{FORMAT_VERSION}").into_bytes()
 }
 
-fn aes_encrypt(key: &[u8; 32], nonce: &[u8; 12], aad: &[u8], pt: &[u8]) -> Result<Vec<u8>, AppError> {
+fn aes_encrypt(
+    key: &[u8; 32],
+    nonce: &[u8; 12],
+    aad: &[u8],
+    pt: &[u8],
+) -> Result<Vec<u8>, AppError> {
     let cipher = Aes256Gcm::new_from_slice(key)
         .map_err(|e| AppError::Internal(format!("cipher key: {e}")))?;
     cipher
@@ -168,7 +177,12 @@ fn aes_encrypt(key: &[u8; 32], nonce: &[u8; 12], aad: &[u8], pt: &[u8]) -> Resul
         .map_err(|e| AppError::Internal(format!("encrypt: {e}")))
 }
 
-fn aes_decrypt(key: &[u8; 32], nonce: &[u8; 12], aad: &[u8], ct: &[u8]) -> Result<Vec<u8>, AppError> {
+fn aes_decrypt(
+    key: &[u8; 32],
+    nonce: &[u8; 12],
+    aad: &[u8],
+    ct: &[u8],
+) -> Result<Vec<u8>, AppError> {
     let cipher = Aes256Gcm::new_from_slice(key)
         .map_err(|e| AppError::Internal(format!("cipher key: {e}")))?;
     cipher
@@ -270,7 +284,8 @@ fn create_with_kdf(
     if let Some(parent) = dest.parent() {
         fs::create_dir_all(parent).map_err(|e| AppError::Internal(format!("mkdir backup: {e}")))?;
     }
-    let file = File::create(dest).map_err(|e| AppError::Internal(format!("create .sujianx: {e}")))?;
+    let file =
+        File::create(dest).map_err(|e| AppError::Internal(format!("create .sujianx: {e}")))?;
     let mut zw = ZipWriter::new(file);
     let dfl = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
     let store = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
@@ -312,7 +327,11 @@ pub struct LastBackup {
     pub at_ms: i64,
 }
 
-pub fn record_last_backup(conn: &Connection, s: &BackupSummary, path: &Path) -> Result<(), AppError> {
+pub fn record_last_backup(
+    conn: &Connection,
+    s: &BackupSummary,
+    path: &Path,
+) -> Result<(), AppError> {
     let rec = LastBackup {
         path: path.display().to_string(),
         snapshot_id: s.snapshot_id.clone(),
@@ -333,7 +352,11 @@ pub fn record_last_backup(conn: &Connection, s: &BackupSummary, path: &Path) -> 
 pub fn last_backup(conn: &Connection) -> Result<Option<LastBackup>, AppError> {
     use rusqlite::OptionalExtension;
     let raw: Option<String> = conn
-        .query_row("SELECT value_json FROM settings WHERE key='last_backup'", [], |r| r.get(0))
+        .query_row(
+            "SELECT value_json FROM settings WHERE key='last_backup'",
+            [],
+            |r| r.get(0),
+        )
         .optional()
         .map_err(|e| AppError::Internal(format!("read last_backup: {e}")))?;
     match raw {
@@ -389,13 +412,19 @@ fn read_header(source: &Path) -> Result<HeaderX, AppError> {
         return Err(AppError::Validation("不是素笺加密备份包"));
     }
     if h.format_version != FORMAT_VERSION {
-        return Err(AppError::ValidationMsg(format!("不支持的加密包版本 v{}", h.format_version)));
+        return Err(AppError::ValidationMsg(format!(
+            "不支持的加密包版本 v{}",
+            h.format_version
+        )));
     }
     // S7：对不可信头里的 KDF 参数做边界校验，拒绝被篡改的弱/超大参数（DoS/降级）。
     if h.kdf.alg != "argon2id" || h.kdf.version != 1 || h.kdf.len != 32 {
         return Err(AppError::Validation("不支持的 KDF 参数"));
     }
-    if !(8..=1_048_576).contains(&h.kdf.m_kib) || !(1..=20).contains(&h.kdf.t) || !(1..=16).contains(&h.kdf.p) {
+    if !(8..=1_048_576).contains(&h.kdf.m_kib)
+        || !(1..=20).contains(&h.kdf.t)
+        || !(1..=16).contains(&h.kdf.p)
+    {
         return Err(AppError::Validation("KDF 参数越界"));
     }
     Ok(h)
@@ -407,7 +436,8 @@ pub fn decrypt_bundle(
     password: &str,
 ) -> Result<(String, Vec<u8>, Vec<(String, Vec<u8>)>), AppError> {
     let header = read_header(source)?;
-    let salt = B64.decode(&header.account_salt)
+    let salt = B64
+        .decode(&header.account_salt)
         .map_err(|e| AppError::ValidationMsg(format!("salt 解码失败: {e}")))?;
     let mk = derive_mk(password, &salt, &header.kdf)?;
     let w_nonce = B64
@@ -425,8 +455,7 @@ pub fn decrypt_bundle(
         .try_into()
         .map_err(|_| AppError::Internal("SK 长度异常".to_string()))?;
 
-    let mut file = File::open(source)
-        .map_err(|e| AppError::Internal(format!("reopen: {e}")))?;
+    let mut file = File::open(source).map_err(|e| AppError::Internal(format!("reopen: {e}")))?;
     let mut archive = ZipArchive::new(BufReader::new(&mut file))
         .map_err(|e| AppError::ValidationMsg(format!("无效的 .sujianx 包: {e}")))?;
 
@@ -451,7 +480,12 @@ pub fn decrypt_bundle(
         }
         let mut n = [0u8; 12];
         n.copy_from_slice(&nb);
-        let pt = aes_decrypt(&object_key(&sk_arr, &om.id), &n, &aad(&om.id, &om.kind), &ct)?;
+        let pt = aes_decrypt(
+            &object_key(&sk_arr, &om.id),
+            &n,
+            &aad(&om.id, &om.kind),
+            &ct,
+        )?;
         if om.kind == "data" {
             data_json = Some(pt);
         } else {
@@ -473,20 +507,27 @@ pub fn restore_preview(
 ) -> Result<RestorePreview, AppError> {
     let header = read_header(source)?;
     let (snapshot_id, data_json, media) = decrypt_bundle(source, password)?;
-    let (preview, _plain) = with_temp_plain(conn, tmp_dir, &snapshot_id, &data_json, &media, |c, plain| {
-        let p = transfer::preview_import(c, plain)?;
-        Ok(RestorePreview {
-            snapshot_id: snapshot_id.clone(),
-            app_version: header.app_version.clone(),
-            exported_at: header.exported_at,
-            categories: p.categories,
-            entries: p.entries,
-            media: p.media,
-            new_categories: p.new_categories,
-            conflict_entries: p.conflict_entries,
-            duplicate_media: p.duplicate_media,
-        })
-    })?;
+    let (preview, _plain) = with_temp_plain(
+        conn,
+        tmp_dir,
+        &snapshot_id,
+        &data_json,
+        &media,
+        |c, plain| {
+            let p = transfer::preview_import(c, plain)?;
+            Ok(RestorePreview {
+                snapshot_id: snapshot_id.clone(),
+                app_version: header.app_version.clone(),
+                exported_at: header.exported_at,
+                categories: p.categories,
+                entries: p.entries,
+                media: p.media,
+                new_categories: p.new_categories,
+                conflict_entries: p.conflict_entries,
+                duplicate_media: p.duplicate_media,
+            })
+        },
+    )?;
     Ok(preview)
 }
 
@@ -500,9 +541,14 @@ pub fn restore_merge(
     strategy: &str,
 ) -> Result<crate::transfer::ImportResult, AppError> {
     let (snapshot_id, data_json, media) = decrypt_bundle(source, password)?;
-    let (res, _plain) = with_temp_plain(conn, tmp_dir, &snapshot_id, &data_json, &media, |c, plain| {
-        transfer::import_bundle(c, media_dir, plain, strategy)
-    })?;
+    let (res, _plain) = with_temp_plain(
+        conn,
+        tmp_dir,
+        &snapshot_id,
+        &data_json,
+        &media,
+        |c, plain| transfer::import_bundle(c, media_dir, plain, strategy),
+    )?;
     Ok(res)
 }
 
@@ -550,7 +596,14 @@ mod tests {
     }
     // 测试用轻量 KDF（真实默认见 KdfParams::default，64MiB）。
     fn light_kdf() -> KdfParams {
-        KdfParams { alg: "argon2id".into(), version: 1, m_kib: 64, t: 1, p: 1, len: 32 }
+        KdfParams {
+            alg: "argon2id".into(),
+            version: 1,
+            m_kib: 64,
+            t: 1,
+            p: 1,
+            len: 32,
+        }
     }
     fn seed(c: &Connection) {
         for (date, cat, text) in [
@@ -576,9 +629,18 @@ mod tests {
     fn argon2id_deterministic_and_salt_sensitive() {
         let k = light_kdf();
         let s = [7u8; 16];
-        assert_eq!(derive_mk("pw", &s, &k).unwrap(), derive_mk("pw", &s, &k).unwrap());
-        assert_ne!(derive_mk("pw", &s, &k).unwrap(), derive_mk("pw", &[8u8; 16], &k).unwrap());
-        assert_ne!(derive_mk("pw", &s, &k).unwrap(), derive_mk("pw2", &s, &k).unwrap());
+        assert_eq!(
+            derive_mk("pw", &s, &k).unwrap(),
+            derive_mk("pw", &s, &k).unwrap()
+        );
+        assert_ne!(
+            derive_mk("pw", &s, &k).unwrap(),
+            derive_mk("pw", &[8u8; 16], &k).unwrap()
+        );
+        assert_ne!(
+            derive_mk("pw", &s, &k).unwrap(),
+            derive_mk("pw2", &s, &k).unwrap()
+        );
     }
 
     #[test]
@@ -637,17 +699,39 @@ mod tests {
 
         // 错误口令：解密失败，目标库不受影响。
         let dst = conn();
-        let before: i64 = dst.query_row("SELECT COUNT(*) FROM entries", [], |r| r.get(0)).unwrap();
-        assert!(restore_merge(&dst, &dir.join("m"), &bx, "wrong", &dir.join("t"), "conflict").is_err());
-        let after: i64 = dst.query_row("SELECT COUNT(*) FROM entries", [], |r| r.get(0)).unwrap();
+        let before: i64 = dst
+            .query_row("SELECT COUNT(*) FROM entries", [], |r| r.get(0))
+            .unwrap();
+        assert!(restore_merge(
+            &dst,
+            &dir.join("m"),
+            &bx,
+            "wrong",
+            &dir.join("t"),
+            "conflict"
+        )
+        .is_err());
+        let after: i64 = dst
+            .query_row("SELECT COUNT(*) FROM entries", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(before, after, "错口令不得改动数据库");
 
         // 正确口令预览 + 合并到新库。
         let preview = restore_preview(&dst, &bx, "right-horse", &dir.join("t")).unwrap();
         assert_eq!(preview.entries, 2);
-        let res = restore_merge(&dst, &dir.join("m2"), &bx, "right-horse", &dir.join("t"), "conflict").unwrap();
+        let res = restore_merge(
+            &dst,
+            &dir.join("m2"),
+            &bx,
+            "right-horse",
+            &dir.join("t"),
+            "conflict",
+        )
+        .unwrap();
         assert_eq!(res.entries_imported, 2);
-        let got = repository::get_entry_by_date_category(&dst, "2026-06-01", "life").unwrap().unwrap();
+        let got = repository::get_entry_by_date_category(&dst, "2026-06-01", "life")
+            .unwrap()
+            .unwrap();
         assert!(got.body_json.contains("加密前的秘密文字"));
         let _ = fs::remove_dir_all(&dir);
     }
@@ -656,7 +740,9 @@ mod tests {
     fn empty_password_rejected() {
         let c = conn();
         let dir = tmp("empty");
-        assert!(create_with_kdf(&c, &dir.join("m"), &dir.join("x.sujianx"), "", &light_kdf()).is_err());
+        assert!(
+            create_with_kdf(&c, &dir.join("m"), &dir.join("x.sujianx"), "", &light_kdf()).is_err()
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 

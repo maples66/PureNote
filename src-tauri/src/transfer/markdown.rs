@@ -19,7 +19,10 @@ fn parse_doc(body_json: &str) -> Result<Value, AppError> {
 }
 
 /// 转 Markdown。`media_names` 提供 mediaId → 文件名（可为空表）。
-pub fn to_markdown(body_json: &str, media_names: &dyn Fn(&str) -> Option<String>) -> Result<String, AppError> {
+pub fn to_markdown(
+    body_json: &str,
+    media_names: &dyn Fn(&str) -> Option<String>,
+) -> Result<String, AppError> {
     let doc = parse_doc(body_json)?;
     let mut out = String::new();
     render_blocks(&doc, media_names, &mut out)?;
@@ -37,16 +40,25 @@ pub fn to_plain_text(body_json: &str) -> Result<String, AppError> {
 }
 
 fn children(node: &Value) -> &[Value] {
-    node.get("content").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[])
+    node.get("content")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or(&[])
 }
 
 fn attr_str<'a>(node: &'a Value, key: &str) -> Option<&'a str> {
-    node.get("attrs").and_then(|a| a.get(key)).and_then(Value::as_str)
+    node.get("attrs")
+        .and_then(|a| a.get(key))
+        .and_then(Value::as_str)
 }
 
 // ---------- Markdown ----------
 
-fn render_blocks(node: &Value, media: &dyn Fn(&str) -> Option<String>, out: &mut String) -> Result<(), AppError> {
+fn render_blocks(
+    node: &Value,
+    media: &dyn Fn(&str) -> Option<String>,
+    out: &mut String,
+) -> Result<(), AppError> {
     for block in children(node) {
         let ty = block.get("type").and_then(Value::as_str).unwrap_or("");
         match ty {
@@ -163,7 +175,11 @@ fn render_inline(node: &Value, media: &dyn Fn(&str) -> Option<String>) -> String
     for inline in children(node) {
         let ty = inline.get("type").and_then(Value::as_str).unwrap_or("");
         let piece = match ty {
-            "text" => inline.get("text").and_then(Value::as_str).unwrap_or("").to_string(),
+            "text" => inline
+                .get("text")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string(),
             "hard_break" => " ".to_string(),
             "image" => {
                 let alt = attr_str(inline, "alt").unwrap_or("");
@@ -186,7 +202,11 @@ fn apply_marks(text: &str, inline: &Value) -> String {
         None => return text.to_string(),
     };
     let mut out = text.to_string();
-    let has = |name: &str| marks.iter().any(|m| m.get("type").and_then(Value::as_str) == Some(name));
+    let has = |name: &str| {
+        marks
+            .iter()
+            .any(|m| m.get("type").and_then(Value::as_str) == Some(name))
+    };
     if has("code") {
         out = format!("`{out}`");
     }
@@ -207,7 +227,9 @@ fn apply_marks(text: &str, inline: &Value) -> String {
     }
     if let Some(link) = marks.iter().find_map(|m| {
         if m.get("type").and_then(Value::as_str) == Some("link") {
-            m.get("attrs").and_then(|a| a.get("href")).and_then(Value::as_str)
+            m.get("attrs")
+                .and_then(|a| a.get("href"))
+                .and_then(Value::as_str)
         } else {
             None
         }
@@ -316,7 +338,10 @@ mod tests {
 
     #[test]
     fn invalid_json_is_validation_error_not_silent() {
-        assert!(matches!(to_markdown("not json", &map), Err(AppError::ValidationMsg(_))));
+        assert!(matches!(
+            to_markdown("not json", &map),
+            Err(AppError::ValidationMsg(_))
+        ));
     }
 
     #[test]

@@ -135,12 +135,16 @@ export interface CalendarDayDTO {
   dots: { key: string; color: string }[];
   extra: number;
   hasMedia: boolean;
+  /** L12：当日条目摘要（最多 3）。 */
+  entries: { id: string; title: string | null; snippet: string; mediaCount: number }[];
 }
 
 /** 时间轴条目。 */
 export interface TimelineEntryDTO {
   id: string;
   entryDate: string;
+  /** F4 复合游标需要：条目创建时间戳，用于同日分页的稳定游标。 */
+  createdAt: number;
   categoryKey: string;
   categoryColor: string;
   categoryIcon: string;

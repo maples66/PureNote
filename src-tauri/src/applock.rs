@@ -42,9 +42,7 @@ pub struct AppLockStatus {
 }
 
 fn validate_pin(pin: &str) -> Result<(), AppError> {
-    let ok = pin.len() >= 4
-        && pin.len() <= 8
-        && pin.chars().all(|c| c.is_ascii_digit());
+    let ok = pin.len() >= 4 && pin.len() <= 8 && pin.chars().all(|c| c.is_ascii_digit());
     if !ok {
         return Err(AppError::Validation("PIN 须为 4–8 位数字"));
     }
@@ -53,7 +51,11 @@ fn validate_pin(pin: &str) -> Result<(), AppError> {
 
 fn load(conn: &Connection) -> Result<Option<Record>, AppError> {
     let raw: Option<String> = conn
-        .query_row("SELECT value_json FROM settings WHERE key=?1", params![KEY], |r| r.get(0))
+        .query_row(
+            "SELECT value_json FROM settings WHERE key=?1",
+            params![KEY],
+            |r| r.get(0),
+        )
         .optional()
         .map_err(|e| AppError::Internal(format!("load lock: {e}")))?;
     match raw {
@@ -91,7 +93,11 @@ pub fn status(conn: &Connection) -> Result<AppLockStatus, AppError> {
 
 fn load_fail(conn: &Connection) -> Result<Option<FailState>, AppError> {
     let raw: Option<String> = conn
-        .query_row("SELECT value_json FROM settings WHERE key=?1", params![FAIL_KEY], |r| r.get(0))
+        .query_row(
+            "SELECT value_json FROM settings WHERE key=?1",
+            params![FAIL_KEY],
+            |r| r.get(0),
+        )
         .optional()
         .map_err(|e| AppError::Internal(format!("load fail: {e}")))?;
     match raw {
@@ -103,8 +109,8 @@ fn load_fail(conn: &Connection) -> Result<Option<FailState>, AppError> {
 }
 
 fn save_fail(conn: &Connection, st: &FailState) -> Result<(), AppError> {
-    let json = serde_json::to_string(st)
-        .map_err(|e| AppError::Internal(format!("encode fail: {e}")))?;
+    let json =
+        serde_json::to_string(st).map_err(|e| AppError::Internal(format!("encode fail: {e}")))?;
     conn.execute(
         "INSERT INTO settings(key,value_json,updated_at) VALUES(?1,?2,?3)
          ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json, updated_at=excluded.updated_at",
@@ -124,7 +130,13 @@ fn clear_fail(conn: &Connection) -> Result<(), AppError> {
 fn bump_fail(conn: &Connection) -> Result<i64, AppError> {
     let count = load_fail(conn)?.map(|f| f.count).unwrap_or(0) + 1;
     let secs = (1i64 << (count.min(9))).min(300); // 2,4,8,...,封顶300s
-    save_fail(conn, &FailState { count, until: time::now_ms() + secs * 1000 })?;
+    save_fail(
+        conn,
+        &FailState {
+            count,
+            until: time::now_ms() + secs * 1000,
+        },
+    )?;
     Ok(secs)
 }
 
@@ -160,8 +172,8 @@ pub fn set_pin(conn: &Connection, pin: &str, old_pin: Option<&str>) -> Result<()
         salt: salt_b64,
         hash: B64.encode(mk),
     };
-    let json = serde_json::to_string(&rec)
-        .map_err(|e| AppError::Internal(format!("encode lock: {e}")))?;
+    let json =
+        serde_json::to_string(&rec).map_err(|e| AppError::Internal(format!("encode lock: {e}")))?;
     conn.execute(
         "INSERT INTO settings(key,value_json,updated_at) VALUES(?1,?2,?3)
          ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json, updated_at=excluded.updated_at",
@@ -180,7 +192,9 @@ pub fn verify(conn: &Connection, pin: &str) -> Result<bool, AppError> {
     if let Some(f) = load_fail(conn)? {
         if time::now_ms() < f.until {
             let wait = ((f.until - time::now_ms()) / 1000).max(1);
-            return Err(AppError::ValidationMsg(format!("尝试过多，请 {wait} 秒后再试")));
+            return Err(AppError::ValidationMsg(format!(
+                "尝试过多，请 {wait} 秒后再试"
+            )));
         }
     }
     let ok = verify_raw(conn, pin)?;
@@ -218,9 +232,21 @@ mod tests {
         // 通过设置全局 Kdf 不可行（写死默认），故测试直接构造 Record。
         let salt = rand_bytes::<SALT_LEN>();
         let salt_b64 = B64.encode(salt);
-        let kdf = KdfParams { alg: "argon2id".into(), version: 1, m_kib: 64, t: 1, p: 1, len: 32 };
+        let kdf = KdfParams {
+            alg: "argon2id".into(),
+            version: 1,
+            m_kib: 64,
+            t: 1,
+            p: 1,
+            len: 32,
+        };
         let mk = derive_mk(pin, &salt, &kdf).unwrap();
-        let rec = Record { version: 1, kdf, salt: salt_b64, hash: B64.encode(mk) };
+        let rec = Record {
+            version: 1,
+            kdf,
+            salt: salt_b64,
+            hash: B64.encode(mk),
+        };
         c.execute(
             "INSERT OR REPLACE INTO settings(key,value_json,updated_at) VALUES(?1,?2,0)",
             params![KEY, serde_json::to_string(&rec).unwrap()],
@@ -255,7 +281,11 @@ mod tests {
         let c = conn();
         set_pin(&c, "1357", None).unwrap(); // 真实 KDF（稍慢但可接受）
         let raw: String = c
-            .query_row("SELECT value_json FROM settings WHERE key=?1", params![KEY], |r| r.get(0))
+            .query_row(
+                "SELECT value_json FROM settings WHERE key=?1",
+                params![KEY],
+                |r| r.get(0),
+            )
             .unwrap();
         assert!(!raw.contains("1357"), "PIN 明文不得入库");
         let rec: Record = serde_json::from_str(&raw).unwrap();
@@ -272,7 +302,10 @@ mod tests {
         let c = conn();
         set_pin_light(&c, "1357");
         assert!(set_pin(&c, "2468", None).is_err(), "缺当前 PIN 应拒绝");
-        assert!(set_pin(&c, "2468", Some("0000")).is_err(), "当前 PIN 错应拒绝");
+        assert!(
+            set_pin(&c, "2468", Some("0000")).is_err(),
+            "当前 PIN 错应拒绝"
+        );
         assert!(status(&c).unwrap().enabled);
     }
 

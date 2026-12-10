@@ -5,17 +5,17 @@
 //! - 日志脱敏：日记正文、授权码、密码、密钥一律不得写入日志；只允许结构化元信息
 //!   （模块名、耗时、错误码）。诊断包导出见 `diagnostics`。
 
+mod applock;
+mod backup;
 mod commands;
 mod db;
 mod diagnostics;
 mod error;
 mod logging;
 mod media;
+mod netaudit;
 mod time;
 mod transfer;
-mod backup;
-mod applock;
-mod netaudit;
 
 use tauri::Manager;
 use tracing_subscriber::layer::SubscriberExt;

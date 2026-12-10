@@ -168,9 +168,20 @@ export function calendarMonth(year: number, month: number): Promise<CalendarDayD
   return callCommand<CalendarDayDTO[]>(COMMANDS.calendarMonth, { year, month });
 }
 
-export function timelinePage(beforeDate?: string | null, limit = 50): Promise<TimelineEntryDTO[]> {
+export interface TimelineCursor {
+  entryDate: string;
+  createdAt: number;
+  id: string;
+}
+
+export function timelinePage(
+  cursor?: TimelineCursor | null,
+  limit = 50,
+): Promise<TimelineEntryDTO[]> {
   return callCommand<TimelineEntryDTO[]>(COMMANDS.timelinePage, {
-    beforeDate: beforeDate ?? null,
+    beforeDate: cursor?.entryDate ?? null,
+    beforeCreatedAt: cursor?.createdAt ?? null,
+    beforeId: cursor?.id ?? null,
     limit,
   });
 }
@@ -203,9 +214,7 @@ export function pickMediaFile(): Promise<string | null> {
 }
 
 /** 按媒体类型（image|audio|video）弹出对应过滤的文件选择框；取消返回 null。 */
-export function pickMediaFileByKind(
-  kind: "image" | "audio" | "video",
-): Promise<string | null> {
+export function pickMediaFileByKind(kind: "image" | "audio" | "video"): Promise<string | null> {
   return callCommand<string | null>(COMMANDS.pickMediaFileByKind, { kind });
 }
 
