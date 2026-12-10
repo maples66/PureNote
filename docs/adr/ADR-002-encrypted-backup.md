@@ -45,10 +45,10 @@
 - 用户确认策略后 `import_bundle` 合并：**单事务**、同 id 不覆盖、同槽冲突按 `skip`/`conflict`（保留可见副本）。失败整体回滚。
 - 与「每日每分类唯一」一致：冲突不静默覆盖，符合 §7.1 P0。
 
-### 6. 零外联（结构保证）
-- 后端**不引入任何网络 crate/调用**；`.sujianx` 为本地文件产物。
-- 邮箱 `BackupConfig` 默认 `{enabled:false, provider:"local"}`；`network_allowed(默认)==false` 有单测固定；`transmit` 在 M0-03 实测通过前恒返回 `OFFLINE`，**绝不静默外联**。
-- IMAP/SMTP 真实收发（连接/认证/APPEND/SEARCH/FETCH/删除、限流/超时/重试/断点幂等）**延后**至 M0-03 通过后，属独立风险闸门，不阻塞本地加密备份。
+### 6. 零外联（门控保证）
+- `.sujianx` 为本地文件产物；邮箱 Provider 已实现，但**默认关闭即零外联**：所有传输入口第一步 `if !network_allowed(cfg) return Offline`。
+- 邮箱 `BackupConfig` 默认 `{enabled:false, provider:"local"}`；`network_allowed(默认)==false` 有单测固定，**未开启绝不静默外联**。
+- IMAP/SMTP 收发已实现（`imap`/`lettre`/`native-tls`，Sch­annel TLS）：APPEND/SEARCH/FETCH/删除 + SMTP 兜底、分片、保留策略、授权码存 keyring；纯逻辑（分片/主题/重组/保留/门控）有单测。**真实 QQ 邮箱双端往返、限流/断网/磁盘满、抓包证据属 M0-03 / §8 发布闸门，需用户填授权码自测，不据未验证行为声称已在真实用户启用。**
 
 ### 7. 日志脱敏
 - 口令、MK/SK、日记正文、授权码一律不入日志（`logging::redact` 兜底；诊断包白名单）。

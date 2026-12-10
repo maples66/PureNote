@@ -23,6 +23,8 @@ pub enum ErrorCode {
     Unauthorized,
     /// 需要联网但当前离线
     Offline,
+    /// 网络/邮箱通道失败（连接、认证、传输），本地数据不受影响
+    Network,
     /// 未预期错误，`message` 为通用安全文案
     Internal,
 }
@@ -53,6 +55,9 @@ pub enum AppError {
     #[error("offline")]
     Offline,
 
+    #[error("network/mail channel failure")]
+    Network,
+
     #[error("internal error: {0}")]
     Internal(String),
 }
@@ -67,6 +72,7 @@ impl AppError {
             AppError::ValidationMsg(..) => ErrorCode::Validation,
             AppError::Unauthorized => ErrorCode::Unauthorized,
             AppError::Offline => ErrorCode::Offline,
+            AppError::Network => ErrorCode::Network,
             AppError::Internal(..) => ErrorCode::Internal,
         }
     }
@@ -82,6 +88,9 @@ impl AppError {
             }
             AppError::Unauthorized => "需要解锁后才能继续。".to_string(),
             AppError::Offline => "当前离线，请在联网后重试。".to_string(),
+            AppError::Network => {
+                "邮箱备份失败：无法连接或认证，请检查网络、邮箱与授权码；你的本地数据未受影响。".to_string()
+            }
             // 内部错误：原始原因仅用于本地日志，对 IPC 只给通用文案。
             AppError::Internal(_) => "发生未知错误，你的内容仍安全保存在本机。".to_string(),
         }

@@ -39,7 +39,8 @@ describe("types 工具", () => {
     expect(isErrorCode("CONFLICT")).toBe(true);
     expect(isErrorCode("NOPE")).toBe(false);
     expect(ERROR_CODES).toContain("UNAUTHORIZED");
-    expect(ERROR_CODES.length).toBe(6);
+    expect(ERROR_CODES).toContain("NETWORK");
+    expect(ERROR_CODES.length).toBe(7);
   });
 });
 

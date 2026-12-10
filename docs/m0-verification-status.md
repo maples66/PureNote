@@ -16,9 +16,9 @@
 - 结论：合成守护已就位；真机 IME 记录待补，M0-02 在拿到真机记录前不判通过。
 
 ## M0-03 · QQ 邮箱 IMAP/SMTP 实测
-- ⛔ 未做：本机无外网到邮箱服务、且属 M4 备份通道。
-- 计划：在可联网机器用真实账号跑 APPEND/FETCH/SEARCH/删除/分片/限流，产出报告；参数全部配置化。
-- 决策（依 §2 退出）：邮箱验证未通过前，**首发只交付本地版 + `.sujian` 文件备份**，邮箱 Provider 延后，不硬编码不稳定行为。
+- 🟡 代码已实现 + 单测：`backup::provider` 完成 IMAP（connect/login/create/select/append/uid_search/uid_fetch/uid_store/expunge）+ SMTP 兜底（lettre relay/starttls_relay）+ 分片/重组/保留/幂等/门控；纯逻辑 8 项单测通过。本机已确认可达 `imap.qq.com:993`、`smtp.qq.com:465/587`。
+- ⛔ 仍待真机往返：用真实账号 + 授权码跑 APPEND→SEARCH→FETCH→重组→恢复→删除、限流/断网/磁盘满，产出报告；属发布闸门（threat-model §8），需用户自测，不据未验证行为声称已在真实用户启用。
+- 决策（更新）：默认关闭即零外联不变量仍由单测固定；邮箱 Provider 已落地但默认 off，用户需在设置「备份与恢复 → 邮箱云备份」填邮箱+授权码并开启后自测。
 
 ## M0-04 · 字体与包体验证
 - ✅ 已接线：正文/界面字体切换（设置 store → `--sj-font-body`，文楷走 `--sj-font-kai`）。

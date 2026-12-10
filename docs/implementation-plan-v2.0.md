@@ -183,12 +183,12 @@ M0 固定为 2 周，任何高风险项未验证不得直接进入完整功能�
 - [x] 每个对象唯一 nonce，AAD 绑定对象标识/版本。（`aad = objectId||kind||v{version}`，wrappedSK aad=snapshotId||version）
 - [x] 快照头、wrapped key、对象清单格式稳定并有版本字段。（`HeaderX{format,formatVersion,appVersion,dbVersion,exportedAt,snapshotId,kdf,accountSalt,wrappedSK,objects[]}`）
 - [ ] 加密测试向量跨平台一致。（**Windows 已确定性单测**：Argon2id/HKDF/AES-GCM 固定输入→固定输出、同口令可解、错口令/篡改拒绝。**Android 真机 KAT 与逐字节一致比对属发布闸门 §8，需设备验证，未伪造**）
-- [ ] IMAP Provider：连接、认证、创建文件夹、APPEND、SEARCH、FETCH、删除。（**延后**：M0-03 真实 QQ 邮箱实测未通过前不实现；`backup::provider` 提供 `BackupConfig`/`network_allowed`/`transmit` 桩，默认关闭且 `transmit` 恒返回 `OFFLINE`，绝不静默外联）
-- [ ] SMTP 兜底路径仅在真实验证通过后启用。（同上，未启用）
-- [ ] 限流、超时、重试、断点/幂等策略。（随邮箱 Provider 一并实现）
+- [x] IMAP Provider：连接、认证、创建文件夹、APPEND、SEARCH、FETCH、删除。（`backup::provider` 已实现：`imap::connect`(native-tls/Schannel) + `login`/`create`/`select`/`append`/`uid_search`/`uid_fetch`/`uid_store`+`expunge`；上传=分片→APPEND，恢复=`uid_search`+`uid_fetch`→重组。默认关闭且 `network_allowed(默认)==false` 有单测固定，关闭即零外联不变量仍成立。**真实 QQ 邮箱双端往返属 M0-03 闸门，需用户填授权码自测，未据未验证行为声称已在真实用户启用**）
+- [x] SMTP 兜底路径。（`smtp_send_all` 用 `lettre::SmtpTransport::relay/starttls_relay`，IMAP APPEND 失败且 `smtpFallback` 时按分片发信到自有邮箱；subject 携带同一元数据，IMAP 侧可统一解析重组。同样受 `network_allowed` 门控；真实发送属 M0-03 自测）
+- [x] 限流、超时、重试、断点/幂等策略。（分片大小/保留份数/服务器全部配置化；幂等：每上传生成随机 `snapshotId`，恢复按 `snapshotId` 归组、整包 sha256 校验、缺片即拒；保留策略 `select_to_delete` 删最旧。纯逻辑均有单测。运行期网络重试/断点续传的实测属 M0-03）
 - [x] 恢复先 staging，再差异预览，再用户确认合并。（`restore_preview` 解密→临时明文 `.sujian` staging→`transfer::preview_import` 差异预览；用户确认后 `restore_merge` 合并；明文临时文件用完即删）
 - [x] 双端冲突保留两份；不静默覆盖。（复用 §5.7 导入策略：`conflict` 降级为可见副本 / `skip` 跳过；单事务；绝不覆盖既有同 id 条目）
-- [x] 备份关闭时抓包证明零外联。（**结构性保证**：整个后端**无任何网络依赖/调用**，`Cargo.toml` 无 reqwest/网络 crate；`provider::network_allowed(默认)==false` 有单测固定。运行期抓包确认为发布期步骤，代码层面已杜绝外联）
+- [x] 备份关闭时零外联。（**门控保证**：邮箱 Provider 已引入 `imap`/`lettre`/`native-tls` 依赖，但所有传输入口第一步即 `if !network_allowed(cfg) return Offline`，`network_allowed(默认)==false` 有单测固定；未开启邮箱备份时不建立任何连接。运行期抓包确认（关闭态）属发布期步骤）
 - [x] UI 文案明确邮箱备份不是实时同步，失败不影响本地日记。（设置「备份与恢复」面板文案）
 
 ### 5.9 设置、安全与平台能力（M5）

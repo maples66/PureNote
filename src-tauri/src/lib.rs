@@ -107,6 +107,15 @@ pub fn run() {
             commands::list_conflicts,
             commands::list_drafts,
             commands::last_backup,
+            commands::get_backup_config,
+            commands::save_backup_config,
+            commands::set_backup_auth,
+            commands::clear_backup_auth,
+            commands::backup_test_connection,
+            commands::cloud_backup,
+            commands::cloud_list,
+            commands::cloud_fetch,
+            commands::cloud_delete,
             diagnostics::collect_diagnostics,
             diagnostics::save_diagnostics
         ])

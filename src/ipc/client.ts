@@ -6,6 +6,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { COMMANDS, isErrorCode } from "./types";
 import type {
   AppLockStatusDTO,
+  BackupConfigDTO,
+  BackupConfigViewDTO,
   BackupSummaryDTO,
   CalendarDayDTO,
   CategoryCountDTO,
@@ -21,11 +23,13 @@ import type {
   LastBackupDTO,
   MediaAssetDTO,
   PingResponse,
+  RemoteSnapshotDTO,
   RestorePreviewDTO,
   SaveEntryInput,
   SearchFilterDTO,
   SearchResultDTO,
   TimelineEntryDTO,
+  TransmitReportDTO,
 } from "./types";
 
 /** 是否运行在 Tauri 宿主内。纯浏览器（如 Vite dev / 单测）下为 false。 */
@@ -325,6 +329,53 @@ export function restoreBackup(
   strategy: ImportStrategy,
 ): Promise<ImportResultDTO> {
   return callCommand<ImportResultDTO>(COMMANDS.restoreBackup, { path, password, strategy });
+}
+
+// ---------- M4 §5.8：邮箱云备份 ----------
+
+/** 读取邮箱备份配置 + 是否已存授权码。 */
+export function getBackupConfig(): Promise<BackupConfigViewDTO> {
+  return callCommand<BackupConfigViewDTO>(COMMANDS.getBackupConfig);
+}
+
+/** 保存邮箱备份配置（不含授权码）。 */
+export function saveBackupConfig(config: BackupConfigDTO): Promise<void> {
+  return callCommand<void>(COMMANDS.saveBackupConfig, { config });
+}
+
+/** 保存 IMAP/SMTP 授权码到系统凭据管理器（不入配置/日志）。 */
+export function setBackupAuth(code: string): Promise<void> {
+  return callCommand<void>(COMMANDS.setBackupAuth, { code });
+}
+
+/** 清除已存授权码。 */
+export function clearBackupAuth(): Promise<void> {
+  return callCommand<void>(COMMANDS.clearBackupAuth);
+}
+
+/** 连接自检：登录 + 打开/创建备份文件夹。 */
+export function backupTestConnection(): Promise<void> {
+  return callCommand<void>(COMMANDS.backupTestConnection);
+}
+
+/** 立即云备份：本地加密 → 分片 → 上传。口令为空时后端拒绝。 */
+export function cloudBackup(password: string): Promise<TransmitReportDTO | null> {
+  return callCommand<TransmitReportDTO | null>(COMMANDS.cloudBackup, { password });
+}
+
+/** 列出远端快照（新→旧）。 */
+export function cloudList(): Promise<RemoteSnapshotDTO[]> {
+  return callCommand<RemoteSnapshotDTO[]>(COMMANDS.cloudList);
+}
+
+/** 下载并重组指定快照到 staging，返回 `.sujianx` 路径（供 previewRestore/restoreBackup 复用）。 */
+export function cloudFetch(snapshotId: string): Promise<string> {
+  return callCommand<string>(COMMANDS.cloudFetch, { snapshotId });
+}
+
+/** 删除远端指定快照，返回删除的邮件数。 */
+export function cloudDelete(snapshotId: string): Promise<number> {
+  return callCommand<number>(COMMANDS.cloudDelete, { snapshotId });
 }
 
 // ---------- M5 §5.9：应用锁 / 数据目录 / 快照 ----------

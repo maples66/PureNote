@@ -544,3 +544,31 @@
     font-size: 12px;
   }
 }
+
+/* 邮箱云备份：远端快照列表 */
+.sj-cloud-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 4px 0 8px;
+}
+.sj-cloud-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--sj-line);
+  border-radius: var(--sj-radius, 10px);
+  background: var(--sj-surface, transparent);
+  flex-wrap: wrap;
+}
+.sj-cloud-meta {
+  font-size: 13px;
+  color: var(--sj-ink-2);
+  word-break: break-all;
+}
+.sj-cloud-acts {
+  display: inline-flex;
+  gap: 8px;
+}

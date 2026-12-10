@@ -13,6 +13,7 @@ export const ERROR_CODES = [
   "VALIDATION",
   "UNAUTHORIZED",
   "OFFLINE",
+  "NETWORK",
   "INTERNAL",
 ] as const;
 
@@ -228,6 +229,46 @@ export interface RestorePreviewDTO {
   duplicateMedia: number;
 }
 
+/** 邮箱云备份配置，对应 Rust `BackupConfig`（不含授权码）。 */
+export interface BackupConfigDTO {
+  enabled: boolean;
+  provider: "local" | "imap" | "smtp";
+  email: string;
+  folder: string;
+  imapHost: string;
+  imapPort: number;
+  smtpHost: string;
+  smtpPort: number;
+  prefix: string;
+  maxShardBytes: number;
+  keepSnapshots: number;
+  smtpFallback: boolean;
+}
+
+/** 配置视图：配置 + 是否已存授权码。对应 Rust `BackupConfigView`。 */
+export interface BackupConfigViewDTO {
+  config: BackupConfigDTO;
+  hasAuthCode: boolean;
+}
+
+/** 远端快照概览，对应 Rust `RemoteSnapshot`。 */
+export interface RemoteSnapshotDTO {
+  snapshotId: string;
+  total: number;
+  have: number;
+  complete: boolean;
+  bundleLen: number;
+  dateMs: number;
+}
+
+/** 上传回执，对应 Rust `TransmitReport`。 */
+export interface TransmitReportDTO {
+  snapshotId: string;
+  providerUsed: string;
+  parts: number;
+  bytes: number;
+}
+
 /** 应用锁状态，对应 Rust `AppLockStatus`。 */
 export interface AppLockStatusDTO {
   enabled: boolean;
@@ -285,6 +326,15 @@ export const COMMANDS = {
   pickRestorePath: "pick_restore_path",
   previewRestore: "preview_restore",
   restoreBackup: "restore_backup",
+  getBackupConfig: "get_backup_config",
+  saveBackupConfig: "save_backup_config",
+  setBackupAuth: "set_backup_auth",
+  clearBackupAuth: "clear_backup_auth",
+  backupTestConnection: "backup_test_connection",
+  cloudBackup: "cloud_backup",
+  cloudList: "cloud_list",
+  cloudFetch: "cloud_fetch",
+  cloudDelete: "cloud_delete",
   appLockStatus: "app_lock_status",
   appLockSet: "app_lock_set",
   appLockVerify: "app_lock_verify",

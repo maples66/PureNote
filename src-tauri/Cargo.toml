@@ -43,6 +43,13 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "registry"] }
 
+# §5.8 / M4 邮箱云备份 Provider（用户显式开启后才会发起网络；默认关闭 = 零外联不变量仍由 network_allowed 单测固定）。
+# TLS 统一走 Windows Schannel（native-tls），避免 OpenSSL C 依赖；授权码存系统凭据管理器（keyring），绝不入配置/日志。
+imap = "2"
+native-tls = "0.2"
+lettre = { version = "0.10", default-features = false, features = ["smtp-transport", "builder", "hostname", "native-tls"] }
+keyring = "2"
+
 [features]
 # This feature is used for production builds or when a dev server is not used.
 # Do NOT remove manually, it is used by Tauri tooling.

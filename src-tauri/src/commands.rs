@@ -8,6 +8,7 @@ use serde::Serialize;
 
 use crate::applock::{self, AppLockStatus};
 use crate::backup::{self, BackupSummary, RestorePreview};
+use crate::backup::provider;
 use crate::db::models::{
     CalendarDay, Category, CategoryCount, Entry, SaveEntryInput, SearchFilter, SearchResultPage,
     TimelineEntry,
@@ -628,6 +629,132 @@ pub fn restore_backup(
         &staging,
         &strategy,
     )
+}
+
+// ---------- 云备份（§5.8 / M4 邮箱通道） ----------
+
+/// 邮箱备份配置视图（含「是否已存授权码」）。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupConfigView {
+    pub config: provider::BackupConfig,
+    pub has_auth_code: bool,
+}
+
+#[tauri::command]
+pub fn get_backup_config(db: State<Db>) -> Result<BackupConfigView, AppError> {
+    let conn = db.lock()?;
+    let cfg = provider::load_config(&conn)?;
+    let has = provider::has_auth_code(&cfg.email);
+    Ok(BackupConfigView {
+        config: cfg,
+        has_auth_code: has,
+    })
+}
+
+#[tauri::command]
+pub fn save_backup_config(db: State<Db>, config: provider::BackupConfig) -> Result<(), AppError> {
+    let conn = db.lock()?;
+    provider::save_config(&conn, &config)
+}
+
+#[tauri::command]
+pub fn set_backup_auth(db: State<Db>, code: String) -> Result<(), AppError> {
+    let conn = db.lock()?;
+    let cfg = provider::load_config(&conn)?;
+    if cfg.email.trim().is_empty() {
+        return Err(AppError::Validation("请先填写并保存邮箱"));
+    }
+    provider::set_auth_code(&cfg.email, &code)
+}
+
+#[tauri::command]
+pub fn clear_backup_auth(db: State<Db>) -> Result<(), AppError> {
+    let conn = db.lock()?;
+    let cfg = provider::load_config(&conn)?;
+    provider::clear_auth_code(&cfg.email)
+}
+
+#[tauri::command]
+pub fn backup_test_connection(db: State<Db>) -> Result<(), AppError> {
+    let (cfg, auth) = load_cfg_auth(&db)?;
+    provider::test_connection(&cfg, &auth)
+}
+
+/// 云备份：本地生成 `.sujianx`（AEAD 加密）→ 分片 → IMAP APPEND（SMTP 兜底）→ 保留策略。
+#[tauri::command]
+pub fn cloud_backup(
+    app: AppHandle,
+    db: State<Db>,
+    password: String,
+) -> Result<Option<provider::TransmitReport>, AppError> {
+    if password.is_empty() {
+        return Err(AppError::Validation("备份口令不能为空"));
+    }
+    let base = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| AppError::Internal(format!("app data dir: {e}")))?;
+    let cloud = base.join("cloud");
+    std::fs::create_dir_all(&cloud).map_err(|e| AppError::Internal(format!("mkdir cloud: {e}")))?;
+    let dest = cloud.join(format!("{}.sujianx", crate::time::now_ms()));
+    let mdir = media_dir(&app)?;
+    let (cfg, auth) = {
+        let conn = db.lock()?;
+        let cfg = provider::load_config(&conn)?;
+        if !provider::network_allowed(&cfg) {
+            return Err(AppError::Offline);
+        }
+        let auth = provider::get_auth_code(&cfg.email)?
+            .ok_or_else(|| AppError::Validation("请先保存授权码"))?;
+        // 生成加密包（同时把 last_backup 指向本地加密副本）
+        backup::create_encrypted_bundle(&conn, &mdir, &dest, &password)?;
+        (cfg, auth)
+    };
+    // 网络在 DB 锁外执行，避免阻塞界面。
+    let bytes = std::fs::read(&dest).map_err(|e| AppError::Internal(format!("read bundle: {e}")))?;
+    let report = provider::transmit(&cfg, &auth, &bytes)?;
+    Ok(Some(report))
+}
+
+/// 列出远端快照（新→旧）。
+#[tauri::command]
+pub fn cloud_list(db: State<Db>) -> Result<Vec<provider::RemoteSnapshot>, AppError> {
+    let (cfg, auth) = load_cfg_auth(&db)?;
+    provider::list_remote(&cfg, &auth)
+}
+
+/// 下载并重组指定快照到 staging 临时 `.sujianx`，返回路径（供 preview_restore/restore_backup 复用）。
+#[tauri::command]
+pub fn cloud_fetch(
+    app: AppHandle,
+    db: State<Db>,
+    snapshot_id: String,
+) -> Result<String, AppError> {
+    let (cfg, auth) = load_cfg_auth(&db)?;
+    let bytes = provider::fetch_bundle(&cfg, &auth, &snapshot_id)?;
+    let staging = staging_dir(&app)?;
+    std::fs::create_dir_all(&staging).map_err(|e| AppError::Internal(format!("mkdir staging: {e}")))?;
+    let path = staging.join(format!("cloud-{}.sujianx", snapshot_id));
+    std::fs::write(&path, &bytes)
+        .map_err(|e| AppError::Internal(format!("write cloud bundle: {e}")))?;
+    Ok(path.display().to_string())
+}
+
+/// 删除远端指定快照。
+#[tauri::command]
+pub fn cloud_delete(db: State<Db>, snapshot_id: String) -> Result<usize, AppError> {
+    let (cfg, auth) = load_cfg_auth(&db)?;
+    provider::delete_remote(&cfg, &auth, &snapshot_id)
+}
+
+/// 读取配置 + 授权码（授权码来自 keyring，不入配置）。
+fn load_cfg_auth(db: &State<Db>) -> Result<(provider::BackupConfig, String), AppError> {
+    let conn = db.lock()?;
+    let cfg = provider::load_config(&conn)?;
+    let auth = provider::get_auth_code(&cfg.email)?
+        .ok_or_else(|| AppError::Validation("请先保存授权码"))?;
+    Ok((cfg, auth))
 }
 
 // ---------- 应用锁 + 数据目录（§5.9 M5） ----------
