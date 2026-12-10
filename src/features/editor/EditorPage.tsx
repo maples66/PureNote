@@ -256,6 +256,17 @@ export default function EditorPage(props: PageProps) {
 
   return (
     <section className="sj-page sj-page--editor">
+      {showEpigraph &&
+        !removed &&
+        (snap ? snap.empty && !(snap.title ?? "").trim() : true) && (
+          <p
+            className="sj-ed-epigraph"
+            title="点击换一个题记"
+            onClick={() => setPhraseIdx((i) => (i + 1) % PHRASES.length)}
+          >
+            {PHRASES[phraseIdx]}
+          </p>
+        )}
       <header className="sj-ed-head">
         <div className="sj-ed-dateblock">
           <div className="sj-ed-datewrap" ref={pickRef}>
@@ -539,7 +550,6 @@ export default function EditorPage(props: PageProps) {
             apiRef={apiRef}
             onSaved={refreshCounts}
             onSnapshot={setSnap}
-            epigraph={showEpigraph ? PHRASES[phraseIdx] : undefined}
           />
         )}
       </div>

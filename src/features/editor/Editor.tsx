@@ -35,8 +35,6 @@ export interface EditorProps {
   onSnapshot?: (snap: EditorSnapshotView) => void;
   /** 正文末尾的分类胶囊等收尾内容。 */
   endSlot?: ReactNode;
-  /** 空标题时显示的一句题记（可关闭）。 */
-  epigraph?: string;
 }
 
 /** 父级头部可调用的编辑动作。 */
@@ -93,7 +91,6 @@ export default function Editor({
   onSaved,
   onSnapshot,
   endSlot,
-  epigraph,
 }: EditorProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const surfaceRef = useRef<HTMLDivElement>(null);
@@ -350,8 +347,6 @@ export default function Editor({
               </button>
             </div>
           )}
-
-          {epigraph && !title.trim() && snap.empty && <p className="sj-ed-epigraph">{epigraph}</p>}
 
           <input
             className="sj-ed-title"

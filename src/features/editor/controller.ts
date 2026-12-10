@@ -70,6 +70,8 @@ export interface EditorSnapshotView {
   composing: boolean;
   reading: boolean;
   hasTextSelection: boolean;
+  /** 当前标题（供页面级题记显隐判断；title 变化会经 touch→notify 重新推送）。 */
+  title?: string;
 }
 
 /**
@@ -218,6 +220,7 @@ export class EditorController {
       // #3：仅「文本选区」才算 hasTextSelection；节点选区（图片/媒体，带 .node）不触发气泡。
       // 用鸭子类型而非 instanceof，避免打包器重复实例导致 instanceof 失效。
       hasTextSelection: !state.selection.empty && !("node" in state.selection),
+      title: this.opts.getTitle?.() ?? "",
     };
   }
 
