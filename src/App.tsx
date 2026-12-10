@@ -1,7 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
 import { AppShell, LockScreen, ToastProvider } from "./components";
 import type { ViewId } from "./components";
-import { CalendarPage, EditorPage, SearchPage, SettingsPage, TimelinePage } from "./features";
+import {
+  CalendarPage,
+  EditorPage,
+  SearchPage,
+  SettingsPage,
+  StatsPage,
+  TimelinePage,
+  TrashPage,
+} from "./features";
 import type { PageProps, Route, ThemeMode } from "./features";
 import { appLockStatus, isTauri } from "./ipc/client";
 import { applySettings, setSettings, useSettings } from "./settings/store";
@@ -80,6 +88,10 @@ export default function App() {
         return <CalendarPage {...pageProps} />;
       case "search":
         return <SearchPage {...pageProps} />;
+      case "stats":
+        return <StatsPage {...pageProps} />;
+      case "trash":
+        return <TrashPage {...pageProps} />;
       case "settings":
         return <SettingsPage {...pageProps} />;
       case "write":
@@ -96,6 +108,7 @@ export default function App() {
         <AppShell
           activeView={view}
           onNavigate={navigate}
+          onCategory={(key) => navigate("write", { category: key })}
           theme={effective}
           onToggleTheme={toggleTheme}
         >

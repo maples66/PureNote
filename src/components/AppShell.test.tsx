@@ -43,7 +43,8 @@ describe("AppShell", () => {
   });
 
   it("图标按钮具备可访问名称", () => {
-    const { getByLabelText, onToggleTheme } = renderShell();
+    // 首页隐藏通用顶栏（由编辑器自己的头部承担），因此用其他视图验证。
+    const { getByLabelText, onToggleTheme } = renderShell("timeline");
     const themeBtn = getByLabelText("切换到深色");
     expect(themeBtn).toBeTruthy();
     fireEvent.click(themeBtn);

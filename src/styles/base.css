@@ -12,7 +12,7 @@ html,
 body,
 #root {
   height: 100%;
-  /* 应用外壳固定占满视口，滚动只发生在内容区内部（修复整体页面被滚轮推动） */
+  /* 应用外壳固定占满视口，滚动只发生在内容区内部 */
   overflow: hidden;
   overscroll-behavior: none;
 }
@@ -28,12 +28,13 @@ body {
   text-rendering: optimizeLegibility;
 }
 
-/* L9：细滚动条、悬停才明显，避免粗糙常驻与双滚动条视觉。 */
+/* 细滚动条、悬停才明显，避免粗糙常驻与双滚动条视觉。 */
 .sj-content,
 .sj-sidebar,
 .sj-tl-list,
 .sj-pm-host,
-.sj-set-main {
+.sj-set-main,
+.sj-ed-scroll {
   scrollbar-width: thin;
   scrollbar-color: var(--sj-line-strong) transparent;
 }
@@ -41,7 +42,8 @@ body {
 .sj-sidebar::-webkit-scrollbar,
 .sj-tl-list::-webkit-scrollbar,
 .sj-pm-host::-webkit-scrollbar,
-.sj-set-main::-webkit-scrollbar {
+.sj-set-main::-webkit-scrollbar,
+.sj-ed-scroll::-webkit-scrollbar {
   width: 10px;
   height: 10px;
 }
@@ -49,7 +51,8 @@ body {
 .sj-sidebar::-webkit-scrollbar-thumb,
 .sj-tl-list::-webkit-scrollbar-thumb,
 .sj-pm-host::-webkit-scrollbar-thumb,
-.sj-set-main::-webkit-scrollbar-thumb {
+.sj-set-main::-webkit-scrollbar-thumb,
+.sj-ed-scroll::-webkit-scrollbar-thumb {
   background: var(--sj-line-strong);
   border-radius: 8px;
   border: 3px solid transparent;
@@ -59,13 +62,15 @@ body {
 .sj-sidebar::-webkit-scrollbar-thumb:hover,
 .sj-tl-list::-webkit-scrollbar-thumb:hover,
 .sj-pm-host::-webkit-scrollbar-thumb:hover,
-.sj-set-main::-webkit-scrollbar-thumb:hover {
+.sj-set-main::-webkit-scrollbar-thumb:hover,
+.sj-ed-scroll::-webkit-scrollbar-thumb:hover {
   background: var(--sj-ink-3);
   background-clip: padding-box;
 }
 .sj-content::-webkit-scrollbar-track,
 .sj-tl-list::-webkit-scrollbar-track,
-.sj-pm-host::-webkit-scrollbar-track {
+.sj-pm-host::-webkit-scrollbar-track,
+.sj-ed-scroll::-webkit-scrollbar-track {
   background: transparent;
 }
 
@@ -86,6 +91,7 @@ button {
   border: 0;
   background: none;
   cursor: pointer;
+  padding: 0;
 }
 
 input,
@@ -111,13 +117,10 @@ a {
   color: var(--sj-ink);
 }
 
-/* 纸张质感：极轻纸纹，默认按设置开关（data-paper）。 */
+/* 纸张质感：极轻噪点纸纹（2% 强度），默认按设置开关（data-paper）。 */
 html[data-paper="on"] body {
-  background-image: repeating-linear-gradient(
-    0deg,
-    rgba(120, 100, 70, 0.02) 0 1px,
-    transparent 1px 3px
-  );
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.035'/%3E%3C/svg%3E");
+  background-repeat: repeat;
 }
 
 /* 尊重系统「减少动态效果」 */

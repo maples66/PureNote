@@ -71,12 +71,38 @@ const mediaSpecs: Record<string, NodeSpec> = {
     },
   },
   audio: {
-    attrs: { mediaId: { default: null }, src: { default: "" }, durationMs: { default: null } },
+    attrs: {
+      mediaId: { default: null },
+      src: { default: "" },
+      durationMs: { default: null },
+      // 播客/音频卡片的展示元数据；用户可在卡片内直接编辑标题与作者。
+      title: { default: "" },
+      artist: { default: "" },
+      cover: { default: "" },
+    },
     group: "block",
-    parseDOM: [{ tag: "div[data-node='audio']" }],
+    parseDOM: [
+      {
+        tag: "div[data-node='audio']",
+        getAttrs: (dom) => {
+          const el = dom as HTMLElement;
+          return {
+            title: el.getAttribute("data-title") || "",
+            artist: el.getAttribute("data-artist") || "",
+            cover: el.getAttribute("data-cover") || "",
+          };
+        },
+      },
+    ],
     toDOM: (node) => [
       "div",
-      { "data-node": "audio", "data-media-id": (node.attrs.mediaId as string | null) ?? "" },
+      {
+        "data-node": "audio",
+        "data-media-id": (node.attrs.mediaId as string | null) ?? "",
+        "data-title": (node.attrs.title as string) ?? "",
+        "data-artist": (node.attrs.artist as string) ?? "",
+        "data-cover": (node.attrs.cover as string) ?? "",
+      },
       "音频",
     ],
   },

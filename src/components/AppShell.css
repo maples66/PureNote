@@ -1,62 +1,75 @@
-/* AppShell 布局：桌面侧栏 / 平板收窄 / 移动底部导航（design-spec §3）。 */
+/* AppShell 布局：桌面侧栏 / 平板收窄 / 移动底部导航（首页为无边框写作画布）。 */
 .sj-app {
   display: grid;
   grid-template-columns: var(--sj-sidebar-w) 1fr;
   height: 100vh;
   height: 100dvh;
   overflow: hidden;
+  background: var(--sj-surface);
 }
 
-/* 侧栏 */
+/* 侧栏：暖纸底，导航 + 分类 + 底部水墨山影 */
 .sj-sidebar {
   background: var(--sj-canvas);
   border-right: var(--sj-border);
-  padding: var(--sj-space-6) var(--sj-space-3) var(--sj-space-4);
+  padding: 40px 24px 0;
   display: flex;
   flex-direction: column;
   gap: var(--sj-space-2);
   height: 100%;
-  overflow-y: auto;
+  min-height: 0;
+  overflow: hidden;
+  position: relative;
 }
 
 .sj-brand {
   display: flex;
   align-items: center;
-  gap: 11px;
-  padding: 0 var(--sj-space-3) var(--sj-space-6);
+  gap: 12px;
+  padding: 0 var(--sj-space-2) 44px;
+  flex: 0 0 auto;
 }
 .sj-brand-mark {
-  width: 30px;
-  height: 38px;
-  border: 1.5px solid var(--sj-line-strong);
-  border-radius: 5px;
-  background: var(--sj-surface);
-  position: relative;
+  width: 48px;
+  height: 62px;
+  display: grid;
+  place-items: center;
+  color: var(--sj-ink-2);
 }
-.sj-brand-mark::after {
-  content: "";
-  position: absolute;
-  right: 5px;
-  bottom: 6px;
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: var(--sj-accent);
+.sj-brand-mark svg {
+  overflow: visible;
 }
 .sj-brand-text {
   display: flex;
   flex-direction: column;
+  gap: 3px;
 }
 .sj-brand-name {
-  font-family: var(--sj-font-title);
-  font-size: 21px;
-  letter-spacing: 2px;
+  font-family: var(--sj-font-serif);
+  font-size: 30px;
+  font-weight: 500;
+  line-height: 1.05;
+  letter-spacing: 4px;
   color: var(--sj-ink);
 }
 .sj-brand-sub {
-  font-size: 10px;
-  letter-spacing: 1.5px;
+  font-size: 11px;
+  letter-spacing: 3.5px;
   color: var(--sj-ink-3);
+}
+
+.sj-brand,
+.sj-side-scroll {
+  position: relative;
+  z-index: 1;
+}
+.sj-side-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  display: flex;
+  flex-direction: column;
 }
 
 .sj-nav {
@@ -65,44 +78,117 @@
   gap: 5px;
 }
 .sj-nav-item {
-  height: 42px;
+  height: 48px;
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 0 var(--sj-space-3);
-  border-radius: var(--sj-radius-control);
+  gap: 18px;
+  padding: 0 18px;
+  border-radius: 12px;
   color: var(--sj-ink-2);
+  font-size: 17px;
   text-align: left;
+  transition:
+    background 160ms ease-out,
+    color 160ms ease-out;
+}
+.sj-nav-item svg {
+  opacity: 0.9;
 }
 .sj-nav-item:hover {
   background: var(--sj-surface-2);
   color: var(--sj-ink);
 }
 .sj-nav-item.active {
-  background: var(--sj-surface-2);
+  background: var(--sj-card-strong);
   color: var(--sj-ink);
-  font-weight: 600;
+  font-weight: 500;
+}
+.sj-nav-item.active svg {
+  opacity: 1;
+  color: inherit;
 }
 
-.sj-sidebar-foot {
-  margin-top: auto;
+/* 分类 */
+.sj-cats {
+  margin-top: 22px;
+  padding-top: 20px;
+  border-top: var(--sj-border);
+}
+.sj-cats-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 8px 6px 18px;
+}
+.sj-cats-title {
+  font-size: 12px;
+  letter-spacing: 2.5px;
+  color: var(--sj-ink-3);
+}
+.sj-cats-add {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  color: var(--sj-ink-3);
+}
+.sj-cats-add:hover {
+  background: var(--sj-surface-2);
+  color: var(--sj-ink);
+}
+.sj-cat-list-nav {
+  list-style: none;
+  margin: 0;
+  padding: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--sj-space-2);
+  gap: 1px;
 }
-.sj-privacy {
-  margin: var(--sj-space-2) var(--sj-space-1) 0;
-  padding: 13px;
-  border: var(--sj-border);
-  border-radius: var(--sj-radius-container);
+.sj-cat-btn {
+  width: 100%;
+  height: 39px;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 0 18px;
+  border-radius: 10px;
   color: var(--sj-ink-2);
-  font-size: 12px;
-  line-height: 1.5;
+  font-size: 15.5px;
+  text-align: left;
 }
-.sj-privacy strong {
-  display: block;
+.sj-cat-btn:hover {
+  background: var(--sj-surface-2);
   color: var(--sj-ink);
-  margin-bottom: 3px;
+}
+.sj-cat-btn .sj-cat-dot {
+  width: 9px;
+  height: 9px;
+  flex: 0 0 auto;
+}
+
+/* 底部水墨装饰（极低对比，纯装饰；矮窗口隐藏，避免压住分类） */
+.sj-ink {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  height: 210px;
+  margin: 0;
+  color: #8b7c66;
+  pointer-events: none;
+  z-index: 0;
+  -webkit-mask-image: linear-gradient(to top, #000 42%, transparent 100%);
+  mask-image: linear-gradient(to top, #000 42%, transparent 100%);
+}
+[data-theme="dark"] .sj-ink {
+  color: #a79c88;
+}
+@media (max-height: 900px) {
+  .sj-ink {
+    display: none;
+  }
 }
 
 /* 主区 */
@@ -112,15 +198,16 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  background: var(--sj-surface);
 }
 .sj-topbar {
-  height: 56px;
+  height: 64px;
   flex: 0 0 auto;
   border-bottom: var(--sj-border);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 var(--sj-space-8);
+  padding: 0 var(--sj-space-10);
 }
 .sj-top-left {
   display: flex;
@@ -128,21 +215,29 @@
   gap: var(--sj-space-3);
   color: var(--sj-ink);
 }
+.sj-top-left strong {
+  font-family: var(--sj-font-serif);
+  font-size: 18px;
+  font-weight: 500;
+  letter-spacing: 1px;
+}
 .sj-top-hint {
-  color: var(--sj-ink-2);
-  font-size: 13px;
+  color: var(--sj-ink-3);
+  font-size: 12px;
+  letter-spacing: 1px;
 }
 .sj-top-actions {
   display: flex;
   gap: var(--sj-space-2);
 }
 .sj-icon-btn {
-  width: var(--sj-control-h-desktop);
-  height: var(--sj-control-h-desktop);
-  border-radius: var(--sj-radius-control);
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
   display: grid;
   place-items: center;
   color: var(--sj-ink-2);
+  border: var(--sj-border);
 }
 .sj-icon-btn:hover {
   background: var(--sj-surface-2);
@@ -153,24 +248,44 @@
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  max-width: 1120px;
-  width: 100%;
-  margin: 0 auto;
-  padding: var(--sj-space-8) var(--sj-space-10) var(--sj-space-16);
+  padding: var(--sj-space-10) var(--sj-space-14) var(--sj-space-16);
 }
-/* 编辑器/时间轴视图：外层不滚，改由内容区内部滚动（工具栏/状态栏/虚拟列表固定） */
-.sj-content[data-view="write"],
+/* 编辑器：占满画布，滚动与留白由 EditorPage/Editor 自己掌握。 */
+.sj-content[data-view="write"] {
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+}
+.sj-content[data-view="write"] .sj-page {
+  width: 100%;
+}
+/* 时间轴：内部虚拟列表滚动 */
 .sj-content[data-view="timeline"] {
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  padding-bottom: var(--sj-space-5);
+  padding: var(--sj-space-6) var(--sj-space-10) var(--sj-space-5);
 }
-/* P0-1/L1：flex 纵向容器里交叉轴 auto 外边距会让 .sj-page 收缩成内容宽（实测 424px）。
-   显式撑满，由 max-width:720 + margin-inline:auto 负责居中，恢复 720px 正文列。 */
-.sj-content[data-view="write"] .sj-page,
 .sj-content[data-view="timeline"] .sj-page {
   width: 100%;
+}
+
+/* 矮窗口（如默认 1180×760）：收紧侧栏，让全部分类仍然可见。 */
+@media (max-height: 820px) {
+  .sj-brand {
+    padding-bottom: 30px;
+  }
+  .sj-nav-item {
+    height: 46px;
+  }
+  .sj-cats {
+    margin-top: 16px;
+    padding-top: 14px;
+  }
+  .sj-cat-btn {
+    height: 37px;
+  }
 }
 
 /* 底部导航（默认隐藏） */
@@ -179,24 +294,28 @@
 }
 
 /* 平板：收窄侧栏，仅图标 */
-@media (max-width: 959px) {
-  .sj-app {
-    grid-template-columns: var(--sj-sidebar-w-collapsed) 1fr;
+@media (max-width: 1100px) {
+  .sj-sidebar {
+    padding: var(--sj-space-6) var(--sj-space-2) 0;
   }
   .sj-brand {
     justify-content: center;
-    padding: 0 0 var(--sj-space-6);
+    padding: 0 0 var(--sj-space-5);
   }
   .sj-brand-text,
   .sj-nav-item span,
-  .sj-sidebar-foot .sj-nav-item span,
-  .sj-privacy {
+  .sj-cats,
+  .sj-ink {
     display: none;
   }
-  .sj-nav-item,
-  .sj-sidebar-foot .sj-nav-item {
+  .sj-nav-item {
     justify-content: center;
     padding: 0;
+  }
+}
+@media (max-width: 1100px) {
+  .sj-app {
+    grid-template-columns: var(--sj-sidebar-w-collapsed) 1fr;
   }
 }
 
@@ -217,9 +336,9 @@
     height: auto;
   }
   .sj-topbar {
+    height: 54px;
     padding: 0 var(--sj-space-5);
   }
-  /* A4：顶栏图标按钮移动端 44×44 */
   .sj-icon-btn {
     width: 44px;
     height: 44px;
@@ -230,11 +349,11 @@
     overflow-y: auto;
     padding: var(--sj-space-6) var(--sj-space-5) 76px;
   }
-  /* L10：write/timeline 的 data-view 规则会把 padding-bottom 覆盖成 20px，导致移动端
-     字数/保存状态被底部导航遮住。这里显式恢复 ≥84px 安全区，footer 落在导航之上。 */
-  .sj-content[data-view="write"],
+  .sj-content[data-view="write"] {
+    padding: 0;
+  }
   .sj-content[data-view="timeline"] {
-    padding-bottom: 84px;
+    padding: var(--sj-space-4) var(--sj-space-5) 76px;
   }
   .sj-bottom-nav {
     position: fixed;

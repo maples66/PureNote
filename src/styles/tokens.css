@@ -1,38 +1,42 @@
 /*
  * 素笺设计令牌 —— 唯一视觉事实来源。
- * 数值严格取自 docs/design-spec-v2.0.md §2 色彩 / §2.3 分类色 / §2.4 字体 / §3.4 间距形状。
- * 业务页面禁止散落硬编码颜色、圆角、阴影，一律引用本文件变量。
+ * 以「现代纸感」为基准：暖纸底、墨色字、陶土棕强调；颜色、字号、间距不散落硬编码。
+ * 首页编辑器版式另见 editor.css（约 780px 阅读列 + 全宽音频卡）。
  */
 :root {
   /* 色彩 (Light) */
-  --sj-canvas: #f7f5f0; /* 应用最底层暖纸色 */
-  --sj-surface: #fcfbf8; /* 编辑器/主要内容表面 */
-  --sj-surface-2: #f1eee7; /* hover、次级区域 */
-  --sj-ink: #292722; /* 正文、标题 */
-  --sj-ink-2: #6f6a60; /* 日期、辅助文字 */
-  --sj-ink-3: #7c776c; /* 占位、禁用（A1：提升到浅色 ≥4.5:1） */
-  --sj-line: #e5e0d6; /* 分隔线、描边 */
-  --sj-line-strong: #d4cec2; /* 输入框、强调边界 */
-  --sj-accent: #a94e3b; /* 主强调、选中标记（朱砂） */
-  --sj-accent-hover: #8f3f30;
-  --sj-accent-soft: #f3e8e2; /* 柔和强调底 */
-  --sj-danger: #b94b43;
-  --sj-success: #55785c;
-  --sj-focus: #9c6a55;
+  --sj-canvas: #f4efe6; /* 侧栏/最底层暖纸色 */
+  --sj-surface: #faf7f1; /* 主内容表面（比侧栏更亮一档） */
+  --sj-surface-2: #efe8dc; /* hover、次级区域 */
+  --sj-card: #f3ecdf; /* 正文内嵌卡片（音频/引用） */
+  --sj-card-strong: #ebe1cf; /* 选中态浅底、保存按钮 */
+  --sj-ink: #2f2b25; /* 正文、标题 */
+  --sj-ink-2: #6f685c; /* 日期、辅助文字 */
+  --sj-ink-3: #968d7f; /* 占位、禁用 */
+  --sj-line: #e8dfd0; /* 分隔线、描边 */
+  --sj-line-strong: #d7cbb6; /* 输入框、强调边界 */
+  --sj-accent: #b3683c; /* 主强调、选中标记（陶土棕） */
+  --sj-accent-hover: #995731;
+  --sj-accent-soft: #f0e2d3; /* 柔和强调底 */
+  --sj-accent-ink: #8e4f2d; /* 浅底上的强调文字 */
+  --sj-danger: #b4534a;
+  --sj-success: #5b7a5f;
+  --sj-focus: #b3683c;
 
   /* 分类色 */
   --sj-cat-work: #647fa4;
-  --sj-cat-life: #789477;
+  --sj-cat-life: #c98a6b;
   --sj-cat-study: #b18a4a;
   --sj-cat-mood: #a27e9b;
-  --sj-cat-travel: #4f8d8b;
+  --sj-cat-travel: #789477;
   --sj-cat-custom: #8b857a;
 
   /* 字体 */
   --sj-font-ui: "Segoe UI", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
-  --sj-font-body: var(--sj-font-ui);
+  --sj-font-serif: "Noto Serif SC", "Source Han Serif SC", "Songti SC", "SimSun", serif;
+  --sj-font-body: var(--sj-font-serif);
   --sj-font-kai: "LXGW WenKai", "KaiTi", "Microsoft YaHei", serif;
-  --sj-font-title: Georgia, "Microsoft YaHei", serif;
+  --sj-font-title: var(--sj-font-serif);
   --sj-font-mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
 
   /* 间距（4px 基础单位） */
@@ -42,16 +46,19 @@
   --sj-space-4: 16px;
   --sj-space-5: 20px;
   --sj-space-6: 24px;
+  --sj-space-7: 28px;
   --sj-space-8: 32px;
   --sj-space-10: 40px;
   --sj-space-12: 48px;
+  --sj-space-14: 56px;
   --sj-space-16: 64px;
 
   /* 形状 */
   --sj-radius-control: 8px; /* 控件 */
   --sj-radius-container: 10px; /* 小型容器 */
-  --sj-radius-dialog: 12px;
+  --sj-radius-dialog: 14px;
   --sj-radius-sheet: 16px; /* 仅顶部 */
+  --sj-radius-card: 22px; /* 正文内嵌大卡片 */
   --sj-border: 1px solid var(--sj-line);
   --sj-shadow-float: 0 12px 36px rgba(32, 28, 20, 0.12); /* 仅浮层 */
 
@@ -60,49 +67,61 @@
   --sj-control-h-mobile: 44px;
   --sj-input-h-desktop: 40px;
   --sj-input-h-mobile: 44px;
+  --sj-topbar-control: 42px; /* 首页头部图标按钮 */
 
   /* 布局 */
-  --sj-content-max: 720px; /* 正文最大宽度 */
-  --sj-sidebar-w: 220px;
-  --sj-sidebar-w-collapsed: 72px;
+  --sj-content-max: 760px; /* 正文最大宽度（阅读列） */
+  --sj-page-pad-x: 64px;
+  --sj-sidebar-w: 256px;
+  --sj-sidebar-w-collapsed: 80px;
 }
 
-/* 深色 */
+/* 深色：只调整字色、描边、色点明度，不做大面积彩色填充。 */
 [data-theme="dark"] {
-  --sj-canvas: #171816;
-  --sj-surface: #20211e;
-  --sj-surface-2: #292a26;
-  --sj-ink: #eae6dc;
-  --sj-ink-2: #b0aa9e;
-  --sj-ink-3: #9a958a;
-  --sj-line: #363731;
-  --sj-line-strong: #4a4a42;
-  --sj-accent: #d17b65;
-  --sj-accent-hover: #e08b74;
-  --sj-accent-soft: #3a2924;
-  --sj-danger: #e07a70;
+  --sj-canvas: #191a18;
+  --sj-surface: #21211e;
+  --sj-surface-2: #2b2b27;
+  --sj-card: #26231f;
+  --sj-card-strong: #2f2b25;
+  --sj-ink: #ece7dc;
+  --sj-ink-2: #b6afa2;
+  --sj-ink-3: #8d8678;
+  --sj-line: #38362f;
+  --sj-line-strong: #4c483f;
+  --sj-accent: #d18a63;
+  --sj-accent-hover: #e09a72;
+  --sj-accent-soft: #3a2a22;
+  --sj-accent-ink: #e0a077;
+  --sj-danger: #e08076;
   --sj-success: #91b18f;
-  --sj-focus: #d49a82;
-  --sj-shadow-float: 0 12px 36px rgba(0, 0, 0, 0.28);
+  --sj-focus: #d9a07f;
+  --sj-cat-life: #d69b7d;
+  --sj-cat-travel: #8aa887;
+  --sj-shadow-float: 0 12px 36px rgba(0, 0, 0, 0.32);
 }
 
 /* 跟随系统：未显式设置 data-theme 时，按系统偏好在 <html> 上应用深色 */
 @media (prefers-color-scheme: dark) {
   html:not([data-theme="light"]):not([data-theme="dark"]) {
-    --sj-canvas: #171816;
-    --sj-surface: #20211e;
-    --sj-surface-2: #292a26;
-    --sj-ink: #eae6dc;
-    --sj-ink-2: #b0aa9e;
-    --sj-ink-3: #9a958a;
-    --sj-line: #363731;
-    --sj-line-strong: #4a4a42;
-    --sj-accent: #d17b65;
-    --sj-accent-hover: #e08b74;
-    --sj-accent-soft: #3a2924;
-    --sj-danger: #e07a70;
+    --sj-canvas: #191a18;
+    --sj-surface: #21211e;
+    --sj-surface-2: #2b2b27;
+    --sj-card: #26231f;
+    --sj-card-strong: #2f2b25;
+    --sj-ink: #ece7dc;
+    --sj-ink-2: #b6afa2;
+    --sj-ink-3: #8d8678;
+    --sj-line: #38362f;
+    --sj-line-strong: #4c483f;
+    --sj-accent: #d18a63;
+    --sj-accent-hover: #e09a72;
+    --sj-accent-soft: #3a2a22;
+    --sj-accent-ink: #e0a077;
+    --sj-danger: #e08076;
     --sj-success: #91b18f;
-    --sj-focus: #d49a82;
-    --sj-shadow-float: 0 12px 36px rgba(0, 0, 0, 0.28);
+    --sj-focus: #d9a07f;
+    --sj-cat-life: #d69b7d;
+    --sj-cat-travel: #8aa887;
+    --sj-shadow-float: 0 12px 36px rgba(0, 0, 0, 0.32);
   }
 }

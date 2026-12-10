@@ -16,8 +16,8 @@ function build(state: EditorState, text: string): DecorationSet {
     (first.type.name === "paragraph" || first.type.name === "heading");
   if (!first || !isEmptyDoc) return DecorationSet.empty;
 
-  const pos = first.isInline ? 0 : 1;
-  const deco = Decoration.node(pos, pos + first.nodeSize, {
+  // 顶层块从位置 0 开始；用 0..nodeSize 才能让 Decoration.node 命中该块。
+  const deco = Decoration.node(0, first.nodeSize, {
     class: "sj-pm-empty",
     "data-placeholder": text,
   });

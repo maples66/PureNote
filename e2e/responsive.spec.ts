@@ -32,31 +32,37 @@ test.describe("§5.2 四档断点响应式", () => {
   }
 });
 
-test.describe("L2 全站内容列左边缘对齐", () => {
-  test("1440 下五个视图 .sj-page 宽度≥640 且左边缘差异≤1px", async ({ page }) => {
+test.describe("L2 全站内容列宽度", () => {
+  test("1440 下五个视图内容列宽度合理（编辑页保留阅读列宽）", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/");
     await page.locator(".sj-page").first().waitFor();
     const navs = ["时间轴", "日历", "搜索", "设置", "写日记"];
     for (const name of navs) {
       await page.getByRole("complementary", { name: "主导航" }).getByLabel(name).click();
-      // 编辑页正文列 .sj-ed-main 会随窗口变宽而增大；其余视图正文列即 .sj-page。
-      // 统一不变量：列宽 ≥640 且在内容区水平居中（左右留白相等）。
-      const sel = name === "写日记" ? ".sj-ed-main" : ".sj-page";
-      const box = page.locator(sel).first();
-      await box.waitFor({ state: "visible" });
-      const m = await box.evaluate((el) => {
-        const content = el.closest(".sj-content");
-        const b = el.getBoundingClientRect();
-        const c = content.getBoundingClientRect();
-        return {
-          width: b.width,
-          leftGap: b.left - c.left,
-          rightGap: c.right - (b.left + b.width),
-        };
-      });
-      expect(m.width).toBeGreaterThanOrEqual(640);
-      expect(Math.abs(m.leftGap - m.rightGap)).toBeLessThanOrEqual(2);
+      if (name === "写日记") {
+        // 首页是无边框写作画布：标题/正文阅读列约 780px，音频卡可占满内容区。
+        const title = page.locator(".sj-ed-title").first();
+        await title.waitFor({ state: "visible" });
+        const width = await title.evaluate((el) => el.getBoundingClientRect().width);
+        expect(width).toBeGreaterThanOrEqual(640);
+        expect(width).toBeLessThanOrEqual(800);
+      } else {
+        const box = page.locator(".sj-page").first();
+        await box.waitFor({ state: "visible" });
+        const m = await box.evaluate((el) => {
+          const content = el.closest(".sj-content");
+          const b = el.getBoundingClientRect();
+          const c = content.getBoundingClientRect();
+          return {
+            width: b.width,
+            leftGap: b.left - c.left,
+            rightGap: c.right - (b.left + b.width),
+          };
+        });
+        expect(m.width).toBeGreaterThanOrEqual(640);
+        expect(Math.abs(m.leftGap - m.rightGap)).toBeLessThanOrEqual(2);
+      }
     }
   });
 });
@@ -86,7 +92,7 @@ test.describe("§5.2 键盘导航与 Esc 关闭", () => {
   test("Popover 可键盘打开且 Esc 关闭", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/");
-    const trigger = page.getByRole("button", { name: "选择分类" });
+    const trigger = page.getByRole("button", { name: "切换分类" });
     await trigger.focus();
     await page.keyboard.press("Enter");
     await expect(page.getByRole("menu")).toBeVisible();

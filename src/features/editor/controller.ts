@@ -13,9 +13,11 @@ import {
   textblockTypeInputRule,
   wrappingInputRule,
 } from "prosemirror-inputrules";
+import { iconMarkup } from "../../components/icons";
 import { sjSchema, N, M } from "./schema";
 import { placeholderPlugin } from "./placeholder";
 import { countWords, plainTextOf, snapshotOf, type EditorSnapshot } from "./serialize";
+import { cachedWaveform, decodeWaveform, fallbackWaveform, WAVEFORM_BARS } from "./waveform";
 
 export type SaveState = "idle" | "dirty" | "saving" | "saved" | "error";
 
@@ -299,7 +301,6 @@ export class EditorController {
       this.lastDraftJson = snap.bodyJson;
       this.saveState = "saved";
       this.notify();
-      this.armSavedFade();
     } catch {
       this.saveState = "error";
       this.notify();
@@ -321,17 +322,6 @@ export class EditorController {
     } catch {
       /* 草稿失败静默，正式保存兜底 */
     }
-  }
-
-  private armSavedFade() {
-    if (this.savedFadeTimer !== null) this.timers.clearTimeout(this.savedFadeTimer);
-    this.savedFadeTimer = this.timers.setTimeout(() => {
-      this.savedFadeTimer = null;
-      if (this.saveState === "saved") {
-        this.saveState = "idle";
-        this.notify();
-      }
-    }, 1500);
   }
 
   private startGuards() {
@@ -468,6 +458,25 @@ export class EditorController {
   removeLink(): void {
     this.run(toggleMark(M("link")));
   }
+  /** 当前选中的纯文本（无选区返回空串）。 */
+  selectionText(): string {
+    const { from, to, empty } = this.view.state.selection;
+    return empty ? "" : this.view.state.doc.textBetween(from, to, " ");
+  }
+  /** 选区里的第一个链接地址（无则空串），用于链接对话框回填。 */
+  currentLink(): string {
+    const { from, to, empty, $from } = this.view.state.selection;
+    const found = (empty ? $from.marks() : (this.view.state.doc.nodeAt(from)?.marks ?? [])).find(
+      (m) => m.type === M("link"),
+    );
+    if (found) return String(found.attrs.href ?? "");
+    let href = "";
+    this.view.state.doc.nodesBetween(from, to, (n) => {
+      const m = n.marks.find((x) => x.type === M("link"));
+      if (m) href = String(m.attrs.href ?? "");
+    });
+    return href;
+  }
   /** F13：清除选区内的所有行内标记（保留文本与块结构）。 */
   clearMarks(): void {
     this.run((s, d) => {
@@ -515,162 +524,562 @@ function mediaFiles(files?: FileList | null): File[] {
 }
 
 /**
- * 音频 NodeView：自定义播放模板（播放/暂停 + 可拖拽进度条 + 时间），不使用浏览器原生
- * `<audio controls>`（其三点菜单会暴露下载/倍速等，观感差）。含右上角删除按钮。
- * 隐藏的 `<audio>` 元素负责解码与播放；NodeView 让它在事务间持久存在，避免打断播放。
+ * 音频 NodeView：富播放卡片（封面 / 标题 / 作者 / 波形 / ±15s / 倍速 / 音量 / 全屏）。
+ * 使用隐藏的 `<audio>` 负责解码与播放；标题、作者、封面直接写回节点 attrs，随正文一起保存。
  */
 function audioNodeView(node: Node, view: EditorView, getPos: () => number | undefined): NodeView {
   const dom = document.createElement("div");
-  dom.className = "sj-audio";
+  dom.className = "sj-ac";
   dom.setAttribute("data-node", "audio");
 
   const audio = document.createElement("audio");
   audio.preload = "metadata";
 
-  const play = document.createElement("button");
-  play.type = "button";
-  play.className = "sj-audio__play";
-  play.setAttribute("aria-label", "播放");
-  play.textContent = "▶";
+  const makeIcon = (name: string, size: number): HTMLSpanElement => {
+    const span = document.createElement("span");
+    span.className = "sj-ac__icon";
+    span.style.width = `${size}px`;
+    span.style.height = `${size}px`;
+    span.innerHTML = iconMarkup(name) ?? "";
+    return span;
+  };
+  const setIcon = (el: HTMLElement, name: string) => {
+    el.innerHTML = iconMarkup(name) ?? "";
+  };
 
+  // ---------- 封面 ----------
+  const cover = document.createElement("div");
+  cover.className = "sj-ac__cover";
+  const art = document.createElement("div");
+  art.className = "sj-ac__art";
+  art.innerHTML =
+    '<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">' +
+    '<defs><mask id="sjAcMoon"><rect width="100" height="100" fill="#fff"/>' +
+    '<circle cx="69.4" cy="24.6" r="6.6" fill="#000"/></mask></defs>' +
+    '<circle cx="65.4" cy="23" r="6.6" fill="#f7e8c8" opacity=".95" mask="url(#sjAcMoon)"/>' +
+    '<path d="M0 65 Q 12 57 24 61 T 44 61 T 62 67 T 80 63 T 100 67 V100 H0Z" fill="currentColor" opacity=".26"/>' +
+    '<path d="M0 74 Q 16 66 31 73 T 56 71 T 76 78 T 100 74 V100 H0Z" fill="currentColor" opacity=".4"/>' +
+    '<path d="M0 86 Q 20 78 41 85 T 70 83 T 100 88 V100 H0Z" fill="currentColor" opacity=".55"/>' +
+    '<g fill="none" stroke="currentColor" stroke-width="0.7" opacity=".4">' +
+    '<path d="M18 84v-8M16 88l2-4 2 4M82 82v-10M79 86l3-4 3 4M30 90v-6"/>' +
+    "</g></svg>";
+  const coverImg = document.createElement("img");
+  coverImg.className = "sj-ac__coverimg";
+  coverImg.alt = "";
+  coverImg.draggable = false;
+  coverImg.addEventListener("error", () => cover.classList.remove("has-img"));
+  const coverBtn = document.createElement("button");
+  coverBtn.type = "button";
+  coverBtn.className = "sj-ac__coverbtn";
+  coverBtn.textContent = "换封面";
+  coverBtn.setAttribute("aria-label", "更换音频封面");
+  const coverFile = document.createElement("input");
+  coverFile.type = "file";
+  coverFile.accept = "image/*";
+  coverFile.style.display = "none";
+  cover.append(art, coverImg, coverBtn, coverFile);
+
+  // ---------- 标题 / 作者 / 元信息 ----------
+  const body = document.createElement("div");
+  body.className = "sj-ac__body";
+  const head = document.createElement("div");
+  head.className = "sj-ac__head";
+  const titles = document.createElement("div");
+  titles.className = "sj-ac__titles";
+  const titleInput = document.createElement("input");
+  titleInput.className = "sj-ac__title";
+  titleInput.placeholder = "未命名音频";
+  titleInput.setAttribute("aria-label", "音频标题");
+  const artistInput = document.createElement("input");
+  artistInput.className = "sj-ac__artist";
+  artistInput.placeholder = "作者 / 节目";
+  artistInput.setAttribute("aria-label", "音频作者");
+  titles.append(titleInput, artistInput);
+
+  const meta = document.createElement("div");
+  meta.className = "sj-ac__meta";
+  const durationEl = document.createElement("span");
+  durationEl.className = "sj-ac__duration";
+  durationEl.textContent = "--:--";
+  const speedWrap = document.createElement("span");
+  speedWrap.className = "sj-ac__speed";
+  const speed = document.createElement("select");
+  speed.setAttribute("aria-label", "播放速度");
+  speed.title = "播放速度";
+  for (const r of ["0.75", "1", "1.25", "1.5", "2"]) {
+    const opt = document.createElement("option");
+    opt.value = r;
+    opt.textContent = `${Number(r).toFixed(1)}×`;
+    if (r === "1") opt.selected = true;
+    speed.append(opt);
+  }
+  speedWrap.append(speed);
+  meta.append(durationEl, speedWrap);
+  head.append(titles, meta);
+
+  // ---------- 波形 ----------
+  const wave = document.createElement("div");
+  wave.className = "sj-ac__wave";
+  wave.setAttribute("role", "slider");
+  wave.setAttribute("aria-label", "播放进度");
+  wave.setAttribute("aria-valuemin", "0");
+  wave.setAttribute("aria-valuemax", "100");
+  wave.setAttribute("aria-valuenow", "0");
+  wave.tabIndex = 0;
+  const bars: HTMLSpanElement[] = [];
+  for (let i = 0; i < WAVEFORM_BARS; i++) {
+    const bar = document.createElement("span");
+    bar.className = "sj-ac__bar";
+    wave.append(bar);
+    bars.push(bar);
+  }
+
+  // ---------- 细进度条 ----------
+  const prog = document.createElement("div");
+  prog.className = "sj-ac__prog";
+  const curEl = document.createElement("span");
+  curEl.className = "sj-ac__cur";
+  curEl.textContent = "0:00";
   const track = document.createElement("div");
-  track.className = "sj-audio__track";
+  track.className = "sj-ac__track";
   track.setAttribute("role", "slider");
   track.setAttribute("aria-label", "播放进度");
   track.setAttribute("aria-valuemin", "0");
   track.setAttribute("aria-valuemax", "100");
   track.setAttribute("aria-valuenow", "0");
+  track.tabIndex = 0;
   const fill = document.createElement("div");
-  fill.className = "sj-audio__fill";
-  track.append(fill);
+  fill.className = "sj-ac__fill";
+  const thumb = document.createElement("span");
+  thumb.className = "sj-ac__thumb";
+  track.append(fill, thumb);
+  prog.append(curEl, track);
 
-  const time = document.createElement("span");
-  time.className = "sj-audio__time";
-  time.textContent = "0:00 / 0:00";
+  // ---------- 控制条 ----------
+  const ctrls = document.createElement("div");
+  ctrls.className = "sj-ac__ctrls";
+  const center = document.createElement("div");
+  center.className = "sj-ac__center";
+  const backBtn = document.createElement("button");
+  backBtn.type = "button";
+  backBtn.className = "sj-ac__skip";
+  backBtn.setAttribute("aria-label", "后退 15 秒");
+  backBtn.append(makeIcon("skip-back-15", 30));
+  const playBtn = document.createElement("button");
+  playBtn.type = "button";
+  playBtn.className = "sj-ac__play";
+  playBtn.setAttribute("aria-label", "播放");
+  const playIcon = makeIcon("play", 26);
+  playIcon.classList.add("sj-ac__playicon");
+  playBtn.append(playIcon);
+  const fwdBtn = document.createElement("button");
+  fwdBtn.type = "button";
+  fwdBtn.className = "sj-ac__skip";
+  fwdBtn.setAttribute("aria-label", "前进 15 秒");
+  fwdBtn.append(makeIcon("skip-forward-15", 30));
+  center.append(backBtn, playBtn, fwdBtn);
+
+  const right = document.createElement("div");
+  right.className = "sj-ac__right";
+  const muteBtn = document.createElement("button");
+  muteBtn.type = "button";
+  muteBtn.className = "sj-ac__mini";
+  muteBtn.setAttribute("aria-label", "静音");
+  const volIcon = makeIcon("volume-2", 20);
+  muteBtn.append(volIcon);
+  const volume = document.createElement("input");
+  volume.type = "range";
+  volume.min = "0";
+  volume.max = "1";
+  volume.step = "0.01";
+  volume.value = "0.8";
+  volume.className = "sj-ac__volume";
+  volume.setAttribute("aria-label", "音量");
+  const fullBtn = document.createElement("button");
+  fullBtn.type = "button";
+  fullBtn.className = "sj-ac__mini";
+  fullBtn.setAttribute("aria-label", "全屏播放");
+  fullBtn.title = "全屏播放";
+  const fullIcon = makeIcon("maximize", 20);
+  fullBtn.append(fullIcon);
+  right.append(muteBtn, volume, fullBtn);
+  ctrls.append(center, right);
+  body.append(head, wave, prog, ctrls);
 
   const del = document.createElement("button");
   del.type = "button";
-  del.className = "sj-image__del";
+  del.className = "sj-ac__del";
   del.setAttribute("aria-label", "删除音频");
   del.title = "删除音频";
   del.textContent = "×";
 
-  let placeholder: HTMLElement | null = null;
+  dom.append(audio, cover, body, del);
 
+  // 卡片内的输入/选择/滑块自行处理键盘；阻止事件冒泡到 ProseMirror，
+  // 否则在标题里按 Enter/Backspace 会被编辑器当成正文编辑。
+  dom.addEventListener("keydown", (e) => {
+    const t = e.target as HTMLElement | null;
+    if (t?.closest("input, select, button, .sj-ac__wave, .sj-ac__track")) {
+      e.stopPropagation();
+    }
+  });
+
+  // ---------- 状态 / 工具 ----------
   const fmt = (s: number) => {
     if (!Number.isFinite(s) || s < 0) s = 0;
     const m = Math.floor(s / 60);
-    const ss = Math.floor(s % 60);
-    return `${m}:${ss.toString().padStart(2, "0")}`;
+    return `${m}:${Math.floor(s % 60)
+      .toString()
+      .padStart(2, "0")}`;
   };
-  const sync = () => {
-    const d = audio.duration || 0;
-    const c = audio.currentTime || 0;
-    const pct = d ? (c / d) * 100 : 0;
-    fill.style.width = `${pct}%`;
-    track.setAttribute("aria-valuenow", String(Math.round(pct)));
-    time.textContent = `${fmt(c)} / ${fmt(d)}`;
+  const attrsNow = (): Record<string, unknown> | null => {
+    const pos = getPos();
+    if (pos == null) return null;
+    const n = view.state.doc.nodeAt(pos);
+    return n && n.type.name === "audio" ? (n.attrs as Record<string, unknown>) : null;
   };
-
-  const setSrc = (src: string) => {
-    if (!src) {
-      if (!placeholder) {
-        placeholder = document.createElement("span");
-        placeholder.className = "sj-media__empty";
-        placeholder.textContent = "（未选择音频文件）";
-      }
-      play.style.display = "none";
-      track.style.display = "none";
-      time.style.display = "none";
-      if (!placeholder.parentNode) dom.insertBefore(placeholder, del);
-      audio.removeAttribute("src");
-      return;
-    }
-    if (placeholder) {
-      placeholder.remove();
-      placeholder = null;
-    }
-    play.style.display = "";
-    track.style.display = "";
-    time.style.display = "";
-    audio.setAttribute("src", src);
-  };
-
-  dom.append(audio, play, track, time, del);
-  setSrc((node.attrs.src as string) || "");
-
-  play.addEventListener("click", (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    if (audio.paused) void audio.play().catch(() => undefined);
-    else audio.pause();
-  });
-  audio.addEventListener("play", () => {
-    play.textContent = "⏸";
-    play.setAttribute("aria-label", "暂停");
-  });
-  audio.addEventListener("pause", () => {
-    play.textContent = "▶";
-    play.setAttribute("aria-label", "播放");
-  });
-  audio.addEventListener("ended", () => {
-    play.textContent = "▶";
-    play.setAttribute("aria-label", "播放");
-  });
-  audio.addEventListener("timeupdate", sync);
-  audio.addEventListener("loadedmetadata", sync);
-
-  const seekAt = (clientX: number) => {
-    const rect = track.getBoundingClientRect();
-    if (!rect.width) return;
-    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-    const d = audio.duration || 0;
-    if (d) {
-      audio.currentTime = ratio * d;
-      sync();
-    }
-  };
-  track.addEventListener("pointerdown", (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    seekAt(e.clientX);
-    const move = (ev: PointerEvent) => seekAt(ev.clientX);
-    const up = () => {
-      document.removeEventListener("pointermove", move);
-      document.removeEventListener("pointerup", up);
-    };
-    document.addEventListener("pointermove", move);
-    document.addEventListener("pointerup", up);
-  });
-
-  const onDelete = () => {
+  const setAttr = (patch: Record<string, unknown>) => {
     const pos = getPos();
     if (pos == null) return;
-    const nd = view.state.doc.nodeAt(pos);
-    if (!nd) return;
-    view.dispatch(view.state.tr.delete(pos, pos + nd.nodeSize));
+    const n = view.state.doc.nodeAt(pos);
+    if (!n) return;
+    view.dispatch(view.state.tr.setNodeMarkup(pos, undefined, { ...n.attrs, ...patch }));
   };
+  const getDuration = () => {
+    if (Number.isFinite(audio.duration) && audio.duration > 0) return audio.duration;
+    const ms = attrsNow()?.durationMs;
+    return typeof ms === "number" && ms > 0 ? ms / 1000 : 0;
+  };
+
+  let lastCut = -1;
+  const paintWave = () => {
+    const d = getDuration();
+    const ratio = d ? Math.min(1, (audio.currentTime || 0) / d) : 0;
+    const cut = Math.round(ratio * WAVEFORM_BARS);
+    if (cut !== lastCut) {
+      for (let i = 0; i < bars.length; i++) bars[i]?.classList.toggle("is-on", i < cut);
+      lastCut = cut;
+    }
+  };
+  const applyWave = (data: number[]) => {
+    for (let i = 0; i < bars.length; i++) {
+      const v = data[i] ?? 0.2;
+      const bar = bars[i];
+      if (bar) bar.style.height = `${Math.max(6, Math.round(v * 100))}%`;
+    }
+    lastCut = -1;
+    paintWave();
+  };
+  const paintProgress = () => {
+    const d = getDuration();
+    const c = audio.currentTime || 0;
+    const pct = d ? Math.min(100, (c / d) * 100) : 0;
+    fill.style.width = `${pct}%`;
+    thumb.style.left = `${pct}%`;
+    track.setAttribute("aria-valuenow", String(Math.round(pct)));
+    wave.setAttribute("aria-valuenow", String(Math.round(pct)));
+    curEl.textContent = fmt(c);
+    if (d) durationEl.textContent = fmt(d);
+    paintWave();
+  };
+
+  const setSrc = (next: string) => {
+    const src = next.trim();
+    const prevSrc = audio.getAttribute("src") ?? "";
+    if (src === prevSrc) {
+      dom.dataset.empty = src ? "false" : "true";
+      if (!src) durationEl.textContent = "--:--";
+      return;
+    }
+    if (!src) {
+      audio.removeAttribute("src");
+      audio.load();
+      dom.dataset.empty = "true";
+      durationEl.textContent = "--:--";
+      curEl.textContent = "0:00";
+      fill.style.width = "0%";
+      thumb.style.left = "0%";
+      applyWave(fallbackWaveform(""));
+      return;
+    }
+    dom.dataset.empty = "false";
+    audio.setAttribute("src", src);
+    audio.load();
+    applyWave(cachedWaveform(src) ?? fallbackWaveform(src));
+    void decodeWaveform(src).then((peaks) => {
+      if (peaks && (audio.getAttribute("src") ?? "") === src) applyWave(peaks);
+    });
+  };
+
+  const paintCover = (url: string) => {
+    if (url) {
+      coverImg.src = url;
+      cover.classList.add("has-img");
+    } else {
+      coverImg.removeAttribute("src");
+      cover.classList.remove("has-img");
+    }
+  };
+
+  // ---------- 元数据编辑 ----------
+  const wireText = (input: HTMLInputElement, key: "title" | "artist") => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const commit = () => {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      const a = attrsNow();
+      if (a && (a[key] ?? "") !== input.value) setAttr({ [key]: input.value });
+    };
+    input.addEventListener("input", () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        timer = null;
+        const a = attrsNow();
+        if (a && (a[key] ?? "") !== input.value) setAttr({ [key]: input.value });
+      }, 650);
+    });
+    input.addEventListener("blur", commit);
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        input.blur();
+      }
+    });
+  };
+  wireText(titleInput, "title");
+  wireText(artistInput, "artist");
+
+  // ---------- 播放控制 ----------
+  const paintPlay = (playing: boolean) => {
+    dom.dataset.playing = playing ? "true" : "false";
+    playBtn.setAttribute("aria-label", playing ? "暂停" : "播放");
+    setIcon(playIcon, playing ? "pause" : "play");
+  };
+  const togglePlay = () => {
+    if (!audio.getAttribute("src")) return;
+    if (audio.paused) {
+      void audio.play().catch(() => undefined);
+    } else {
+      audio.pause();
+    }
+  };
+
+  const seekToRatio = (ratio: number) => {
+    const d = getDuration();
+    if (!d) return;
+    audio.currentTime = Math.max(0, Math.min(1, ratio)) * d;
+    paintProgress();
+  };
+  const bindSeek = (el: HTMLElement) => {
+    el.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const rect = el.getBoundingClientRect();
+      if (!rect.width) return;
+      seekToRatio((e.clientX - rect.left) / rect.width);
+      const move = (ev: PointerEvent) => {
+        const r = el.getBoundingClientRect();
+        if (r.width) seekToRatio((ev.clientX - r.left) / r.width);
+      };
+      const up = () => {
+        document.removeEventListener("pointermove", move);
+        document.removeEventListener("pointerup", up);
+      };
+      document.addEventListener("pointermove", move);
+      document.addEventListener("pointerup", up);
+    });
+    el.addEventListener("keydown", (e) => {
+      const d = getDuration();
+      if (!d) return;
+      if (e.key === "ArrowRight") {
+        e.preventDefault();
+        audio.currentTime = Math.min(d, audio.currentTime + 5);
+        paintProgress();
+      } else if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        audio.currentTime = Math.max(0, audio.currentTime - 5);
+        paintProgress();
+      }
+    });
+  };
+  bindSeek(wave);
+  bindSeek(track);
+
+  playBtn.addEventListener("click", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    togglePlay();
+  });
+  backBtn.addEventListener("click", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    audio.currentTime = Math.max(0, (audio.currentTime || 0) - 15);
+    paintProgress();
+  });
+  fwdBtn.addEventListener("click", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const d = getDuration();
+    audio.currentTime = d ? Math.min(d, (audio.currentTime || 0) + 15) : audio.currentTime + 15;
+    paintProgress();
+  });
+  audio.addEventListener("play", () => paintPlay(true));
+  audio.addEventListener("pause", () => paintPlay(false));
+  audio.addEventListener("ended", () => {
+    paintPlay(false);
+    paintProgress();
+  });
+  audio.addEventListener("timeupdate", paintProgress);
+  audio.addEventListener("loadedmetadata", paintProgress);
+
+  speed.addEventListener("change", () => {
+    audio.playbackRate = Number(speed.value) || 1;
+  });
+
+  let lastVol = 0.8;
+  const paintVolume = () => {
+    const muted = audio.muted || audio.volume === 0;
+    volume.value = String(muted ? 0 : audio.volume);
+    setIcon(volIcon, muted ? "volume-x" : "volume-2");
+    muteBtn.setAttribute("aria-label", muted ? "取消静音" : "静音");
+  };
+  audio.volume = 0.8;
+  paintVolume();
+  volume.addEventListener("input", () => {
+    const v = Number(volume.value);
+    audio.muted = v === 0;
+    audio.volume = v;
+    if (v > 0) lastVol = v;
+    paintVolume();
+  });
+  muteBtn.addEventListener("click", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (audio.muted || audio.volume === 0) {
+      audio.muted = false;
+      audio.volume = lastVol || 0.8;
+    } else {
+      lastVol = audio.volume;
+      audio.muted = true;
+    }
+    paintVolume();
+  });
+
+  // ---------- 全屏 ----------
+  let esc: ((e: KeyboardEvent) => void) | null = null;
+  const setFull = (on: boolean) => {
+    dom.classList.toggle("sj-ac--full", on);
+    setIcon(fullIcon, on ? "minimize" : "maximize");
+    fullBtn.setAttribute("aria-label", on ? "退出全屏" : "全屏播放");
+    fullBtn.title = on ? "退出全屏" : "全屏播放";
+    if (on) {
+      esc = (e) => {
+        if (e.key === "Escape") setFull(false);
+      };
+      document.addEventListener("keydown", esc);
+    } else if (esc) {
+      document.removeEventListener("keydown", esc);
+      esc = null;
+    }
+  };
+  fullBtn.addEventListener("click", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setFull(!dom.classList.contains("sj-ac--full"));
+  });
+
+  // ---------- 封面更换 ----------
+  // 封面缩到 384px 的 JPEG data URL 写入节点 attrs：随正文 JSON 一起保存/备份，
+  // 不额外产生媒体文件，也不会被媒体 GC 误删。
+  coverBtn.addEventListener("click", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    coverFile.click();
+  });
+  coverFile.addEventListener("change", () => {
+    const file = coverFile.files?.[0];
+    if (!file) return;
+    void (async () => {
+      const url = URL.createObjectURL(file);
+      try {
+        const img = new Image();
+        await new Promise<void>((resolve, reject) => {
+          img.onload = () => resolve();
+          img.onerror = () => reject(new Error("image decode failed"));
+          img.src = url;
+        });
+        const size = 384;
+        const canvas = document.createElement("canvas");
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext("2d");
+        if (!ctx || !img.naturalWidth || !img.naturalHeight) return;
+        const scale = Math.max(size / img.naturalWidth, size / img.naturalHeight);
+        const w = img.naturalWidth * scale;
+        const h = img.naturalHeight * scale;
+        ctx.drawImage(img, (size - w) / 2, (size - h) / 2, w, h);
+        setAttr({ cover: canvas.toDataURL("image/jpeg", 0.82) });
+      } catch {
+        /* 封面导入失败不影响音频本身 */
+      } finally {
+        URL.revokeObjectURL(url);
+        coverFile.value = "";
+      }
+    })();
+  });
+
+  // ---------- 删除 ----------
   del.addEventListener("click", (e) => {
     e.preventDefault();
     e.stopPropagation();
-    onDelete();
+    const pos = getPos();
+    if (pos == null) return;
+    const nd = view.state.doc.nodeAt(pos);
+    if (nd) view.dispatch(view.state.tr.delete(pos, pos + nd.nodeSize));
   });
+
+  titleInput.value = (node.attrs.title as string) || "";
+  artistInput.value = (node.attrs.artist as string) || "";
+  paintCover((node.attrs.cover as string) || "");
+  setSrc((node.attrs.src as string) || "");
+  paintProgress();
 
   return {
     dom,
     stopEvent: (event) => {
-      const t = event.target as globalThis.Node;
-      return play.contains(t) || track.contains(t) || del.contains(t) || t === audio;
+      const t = event.target as HTMLElement | null;
+      return !!t?.closest("button, input, select, .sj-ac__wave, .sj-ac__track, audio");
     },
     ignoreMutation: () => true,
-    selectNode: () => dom.classList.add("sj-audio--selected"),
-    deselectNode: () => dom.classList.remove("sj-audio--selected"),
+    selectNode: () => dom.classList.add("is-selected"),
+    deselectNode: () => dom.classList.remove("is-selected"),
     update: (nd) => {
-      setSrc((nd.attrs.src as string) || "");
+      const src = (nd.attrs.src as string) || "";
+      if (src !== (audio.getAttribute("src") ?? "")) setSrc(src);
+      if (
+        document.activeElement !== titleInput &&
+        titleInput.value !== ((nd.attrs.title as string) || "")
+      ) {
+        titleInput.value = (nd.attrs.title as string) || "";
+      }
+      if (
+        document.activeElement !== artistInput &&
+        artistInput.value !== ((nd.attrs.artist as string) || "")
+      ) {
+        artistInput.value = (nd.attrs.artist as string) || "";
+      }
+      if (coverImg.getAttribute("src") !== ((nd.attrs.cover as string) || "")) {
+        paintCover((nd.attrs.cover as string) || "");
+      }
+      paintProgress();
       return true;
     },
     destroy: () => {
       audio.pause();
+      audio.removeAttribute("src");
+      if (esc) document.removeEventListener("keydown", esc);
     },
   };
 }

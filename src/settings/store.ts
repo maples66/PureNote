@@ -4,34 +4,39 @@ import { useSyncExternalStore } from "react";
 export interface UserSettings {
   themeMode: "system" | "light" | "dark";
   paperTexture: boolean;
-  bodyFont: "system" | "wenkai";
+  bodyFont: "serif" | "system" | "wenkai";
   fontSize: "small" | "standard" | "large" | "xl";
   lineHeight: "tight" | "normal" | "loose";
   epigraph: boolean;
   autoStart: boolean;
+  /** 顶部天气：默认关闭；开启后按城市联网获取（唯一网络请求）。 */
+  weatherEnabled: boolean;
+  weatherCity: string;
 }
 
 const KEY = "purenote:settings";
 export const DEFAULTS: UserSettings = {
   themeMode: "system",
   paperTexture: true,
-  bodyFont: "system",
+  bodyFont: "serif",
   fontSize: "standard",
   lineHeight: "normal",
   epigraph: true,
   autoStart: false,
+  weatherEnabled: false,
+  weatherCity: "",
 };
 
 const FONT_SIZE: Record<UserSettings["fontSize"], string> = {
-  small: "15px",
-  standard: "17px",
-  large: "19px",
-  xl: "21px",
+  small: "18px",
+  standard: "20px",
+  large: "22px",
+  xl: "24px",
 };
 const LINE_HEIGHT: Record<UserSettings["lineHeight"], string> = {
-  tight: "1.7",
-  normal: "1.85",
-  loose: "2.0",
+  tight: "1.8",
+  normal: "1.95",
+  loose: "2.15",
 };
 
 function load(): UserSettings {
@@ -72,7 +77,11 @@ export function applySettings(s: UserSettings): void {
   root.style.setProperty("--sj-line-height", LINE_HEIGHT[s.lineHeight]);
   root.style.setProperty(
     "--sj-font-body",
-    s.bodyFont === "wenkai" ? "var(--sj-font-kai)" : "var(--sj-font-ui)",
+    s.bodyFont === "wenkai"
+      ? "var(--sj-font-kai)"
+      : s.bodyFont === "serif"
+        ? "var(--sj-font-serif)"
+        : "var(--sj-font-ui)",
   );
   root.dataset.paper = s.paperTexture ? "on" : "off";
 }

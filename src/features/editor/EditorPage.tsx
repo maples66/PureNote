@@ -1,5 +1,16 @@
-import { useEffect, useRef, useState } from "react";
-import { Button, Dialog, Icon, IconButton, Popover, PopoverItem, useToast } from "../../components";
+import "../pages.css";
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  Button,
+  Dialog,
+  Divider,
+  Icon,
+  IconButton,
+  Popover,
+  PopoverItem,
+  TextInput,
+  useToast,
+} from "../../components";
 import { useDismiss } from "../../components/useDismiss";
 import {
   exportEntryDocument,
@@ -12,12 +23,15 @@ import {
 import { setSettings, useSettings } from "../../settings/store";
 import { useCategories } from "../useCategories";
 import type { CategoryDef, PageProps } from "../types";
+import { fetchWeather, type WeatherInfo } from "../weather/weather";
 import Editor, { type EditorApi } from "./Editor";
-import "../pages.css";
+import type { EditorSnapshotView } from "./controller";
+import { dateFromIso, lunarOf } from "./lunar";
 import "./editor.css";
 
 const WEEK = ["日", "一", "二", "三", "四", "五", "六"];
 const PHRASES = ["把日子写成自己的诗", "慢慢写，比较快", "日常即永恒", "留一点空白给明天"];
+const COLORS = ["#b3683c", "#2f7d5b", "#2b6cb0", "#b7791f", "#6f685c"];
 
 const pad = (n: number) => String(n).padStart(2, "0");
 const isoOf = (dt: Date) => `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}`;
@@ -25,31 +39,11 @@ const parseIso = (s: string) => {
   const [y, m, d] = s.split("-").map(Number);
   return new Date(y || 1970, (m || 1) - 1, d || 1);
 };
-const shiftDay = (s: string, delta: number) => {
-  const dt = parseIso(s);
-  dt.setDate(dt.getDate() + delta);
-  return isoOf(dt);
-};
 
-/** 首页编辑器：头部（日期/分类/更多）+ 可关闭题记 + 真实 ProseMirror 编辑区。 */
+/** 首页编辑器：日期 + 农历/天气 + 头部动作（撤销/重做/插图/链接/更多/保存）+ 无边框正文。 */
 export default function EditorPage(props: PageProps) {
   const toast = useToast();
   const settings = useSettings();
-  // #1：题记仅在「设置开启」且「头部宽度不足以同时容纳 日期+题记+分类」时自动隐藏；
-  // 不再因正文聚焦 / 窗口偏矮而隐藏。
-  const [epiFits, setEpiFits] = useState(true);
-  const headRef = useRef<HTMLDivElement>(null);
-  const navRef = useRef<HTMLDivElement>(null);
-  const catRef = useRef<HTMLDivElement>(null);
-  // #3：点击日期展开小日历，可跳转任意一天写日记。
-  const [calOpen, setCalOpen] = useState(false);
-  const [calCursor, setCalCursor] = useState(() => {
-    const dt = new Date();
-    return new Date(dt.getFullYear(), dt.getMonth(), 1);
-  });
-  const pickRef = useRef<HTMLDivElement>(null);
-  useDismiss(calOpen, () => setCalOpen(false), pickRef);
-  const showEpigraph = settings.epigraph && epiFits;
   const categories = useCategories();
   const [date, setDate] = useState(props.route?.date ?? isoOf(new Date()));
   const [category, setCategory] = useState<CategoryDef>(
@@ -60,41 +54,72 @@ export default function EditorPage(props: PageProps) {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [removed, setRemoved] = useState(false); // 已删除本篇，等待重新起笔
+  const [snap, setSnap] = useState<EditorSnapshotView | null>(null);
+  const [weather, setWeather] = useState<WeatherInfo | null>(null);
+  const [linkOpen, setLinkOpen] = useState(false);
+  const [linkVal, setLinkVal] = useState("");
+  const [calOpen, setCalOpen] = useState(false);
+  const [calCursor, setCalCursor] = useState(() => {
+    const dt = new Date();
+    return new Date(dt.getFullYear(), dt.getMonth(), 1);
+  });
+  const [exportOpen, setExportOpen] = useState(false);
   const apiRef = useRef<EditorApi | null>(null);
+  const pickRef = useRef<HTMLDivElement>(null);
   const touched = useRef(false); // 用户是否手动选过分类
+  useDismiss(calOpen, () => setCalOpen(false), pickRef);
 
   const isoDate = date;
   const d = parseIso(isoDate);
-  const dateLabel = `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日 · 星期${WEEK[d.getDay()] ?? ""}`;
+  const bigDate = `${d.getFullYear()} / ${pad(d.getMonth() + 1)} / ${pad(d.getDate())}`;
+  const lunar = useMemo(() => lunarOf(dateFromIso(isoDate)), [isoDate]);
+  const weekday = lunar?.weekday || `周${WEEK[d.getDay()] ?? ""}`;
+  const lunarLine = lunar ? `农历 ${lunar.lunar} · ${weekday}` : weekday;
+  const showEpigraph = settings.epigraph;
 
-  // #1：测量头部可用宽度，判断题记是否放得下（题记至少留 200px）。
-  useEffect(() => {
-    const el = headRef.current;
-    if (!el || typeof ResizeObserver === "undefined") return;
-    const measure = () => {
-      const headW = el.clientWidth;
-      const navW = navRef.current?.offsetWidth ?? 0;
-      const catW = catRef.current?.offsetWidth ?? 0;
-      if (headW === 0 && navW === 0) return; // jsdom/未布局：保持当前值
-      setEpiFits(headW - navW - catW - 32 >= 200);
-    };
-    measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [dateLabel]);
-
-  // 外部导航（时间轴/搜索/日历）指定日期或分类时同步。
+  // 外部导航（时间轴/搜索/日历/侧栏分类）指定日期或分类时同步。
   useEffect(() => {
     if (props.route?.date) setDate(props.route.date);
-    if (props.route?.category) {
-      const c = categories.find((x) => x.key === props.route?.category);
-      if (c) {
-        setCategory(c);
-        touched.current = true;
-      }
+  }, [props.route]);
+
+  // 分类单独同步：依赖 route 对象，再次点击同一个侧栏分类也能回到该分类；
+  // categories 更新（新增自定义分类）时也重新解析一次。
+  useEffect(() => {
+    if (!props.route?.category) return;
+    const c = categories.find((x) => x.key === props.route?.category);
+    if (c) {
+      setCategory(c);
+      touched.current = true;
     }
-  }, [props.route?.date, props.route?.category, categories]);
+  }, [props.route, categories]);
+
+  // 切换日期/分类后重置头部快照，等待新编辑器就绪。
+  useEffect(() => {
+    setSnap(null);
+  }, [isoDate, category.key, removed]);
+
+  // 可选天气：只有用户显式开启并填写城市时才联网；失败静默隐藏。
+  useEffect(() => {
+    const city = settings.weatherCity.trim();
+    if (!settings.weatherEnabled || !city) {
+      setWeather(null);
+      return;
+    }
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      fetchWeather(city)
+        .then((w) => {
+          if (!cancelled) setWeather(w);
+        })
+        .catch(() => {
+          if (!cancelled) setWeather(null);
+        });
+    }, 400);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [settings.weatherEnabled, settings.weatherCity]);
 
   const loadCounts = () => {
     if (!isTauri()) return Promise.resolve<Record<string, number>>({});
@@ -119,7 +144,7 @@ export default function EditorPage(props: PageProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isoDate]);
 
-  // F8：启动时若有今日未保存草稿，主动切到该分类并提示恢复。
+  // 启动时若有今日未保存草稿，主动切到该分类并提示恢复。
   useEffect(() => {
     if (!isTauri()) return;
     listDrafts()
@@ -147,6 +172,8 @@ export default function EditorPage(props: PageProps) {
     touched.current = true;
     setCategory(c);
     setRemoved(false);
+    // 让路由与当前分类保持一致：再次点击侧栏同一分类时仍可回到这里。
+    props.onNavigate("write", { date: isoDate, category: c.key });
   };
 
   // 悬停分类按钮时，滚轮快速切换分类（带节流，避免一次滚动跳多档）。
@@ -184,6 +211,7 @@ export default function EditorPage(props: PageProps) {
   };
 
   const doExport = async (format: "md" | "txt") => {
+    setExportOpen(false);
     if (!isTauri()) {
       toast("单篇导出需在桌面端运行（npm run tauri dev）", "error");
       return;
@@ -203,28 +231,67 @@ export default function EditorPage(props: PageProps) {
     }
   };
 
+  const openLink = () => {
+    const api = apiRef.current;
+    if (!api) return;
+    if (!api.selectionText().trim()) {
+      toast("先在正文里选中要加链接的文字");
+      return;
+    }
+    setLinkVal(api.currentLink());
+    setLinkOpen(true);
+  };
+
+  // 保存状态（自动保存，无需保存按钮）：未更改 / 未保存 / 正在保存 / 已保存 / 保存失败。
+  const statusText =
+    !snap || snap.saveState === "idle"
+      ? "未更改"
+      : snap.saveState === "dirty"
+        ? "未保存"
+        : snap.saveState === "saving"
+          ? "正在保存"
+          : snap.saveState === "saved"
+            ? "已保存"
+            : "保存失败";
+
   return (
     <section className="sj-page sj-page--editor">
-      <div className="sj-ed-head" ref={headRef}>
-        <div className="sj-ed-datenav" ref={navRef}>
-          <IconButton
-            icon="chevron-left"
-            label="前一天"
-            onClick={() => setDate(shiftDay(isoDate, -1))}
-          />
-          <div className="sj-ed-datepick" ref={pickRef}>
+      <header className="sj-ed-head">
+        <div className="sj-ed-dateblock">
+          <div className="sj-ed-datewrap" ref={pickRef}>
             <button
               type="button"
-              className="sj-ed-datebtn"
+              className="sj-ed-daynav sj-ed-daynav--prev"
+              aria-label="前一天"
+              title="前一天"
+              onClick={() =>
+                setDate(isoOf(new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1)))
+              }
+            >
+              <Icon name="chevron-left" size={18} />
+            </button>
+            <button
+              type="button"
+              className="sj-ed-datebig"
               aria-haspopup="dialog"
               aria-expanded={calOpen}
               onClick={() => {
-                const dt = parseIso(isoDate);
-                setCalCursor(new Date(dt.getFullYear(), dt.getMonth(), 1));
+                setCalCursor(new Date(d.getFullYear(), d.getMonth(), 1));
                 setCalOpen((o) => !o);
               }}
             >
-              {dateLabel}
+              {bigDate}
+            </button>
+            <button
+              type="button"
+              className="sj-ed-daynav sj-ed-daynav--next"
+              aria-label="后一天"
+              title="后一天"
+              onClick={() =>
+                setDate(isoOf(new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1)))
+              }
+            >
+              <Icon name="chevron-right" size={18} />
             </button>
             {calOpen &&
               (() => {
@@ -234,12 +301,12 @@ export default function EditorPage(props: PageProps) {
                 const dim = new Date(cy, cm + 1, 0).getDate();
                 const cells: (number | null)[] = [];
                 for (let i = 0; i < off; i++) cells.push(null);
-                for (let d = 1; d <= dim; d++) cells.push(d);
+                for (let dd = 1; dd <= dim; dd++) cells.push(dd);
                 while (cells.length % 7 !== 0) cells.push(null);
                 const WD = ["一", "二", "三", "四", "五", "六", "日"];
                 const now = new Date();
-                const pick = (d: number) => {
-                  setDate(`${cy}-${pad(cm + 1)}-${pad(d)}`);
+                const pick = (dd: number) => {
+                  setDate(`${cy}-${pad(cm + 1)}-${pad(dd)}`);
                   setCalOpen(false);
                 };
                 return (
@@ -251,7 +318,7 @@ export default function EditorPage(props: PageProps) {
                         onClick={() => setCalCursor(new Date(cy, cm - 1, 1))}
                       />
                       <span className="sj-datepick__month">
-                        {cy}年{cm + 1}月
+                        {cy} 年 {cm + 1} 月
                       </span>
                       <IconButton
                         icon="chevron-right"
@@ -265,30 +332,30 @@ export default function EditorPage(props: PageProps) {
                           {w}
                         </span>
                       ))}
-                      {cells.map((d, i) =>
-                        d === null ? (
+                      {cells.map((dd, i) =>
+                        dd === null ? (
                           <span
                             key={`e${i}`}
                             className="sj-datepick__cell sj-datepick__cell--empty"
                           />
                         ) : (
                           <button
-                            key={d}
+                            key={dd}
                             type="button"
                             className={[
                               "sj-datepick__cell",
-                              isoDate === `${cy}-${pad(cm + 1)}-${pad(d)}` ? "sel" : "",
+                              isoDate === `${cy}-${pad(cm + 1)}-${pad(dd)}` ? "sel" : "",
                               now.getFullYear() === cy &&
                               now.getMonth() === cm &&
-                              now.getDate() === d
+                              now.getDate() === dd
                                 ? "today"
                                 : "",
                             ]
                               .filter(Boolean)
                               .join(" ")}
-                            onClick={() => pick(d)}
+                            onClick={() => pick(dd)}
                           >
-                            {d}
+                            {dd}
                           </button>
                         ),
                       )}
@@ -307,47 +374,94 @@ export default function EditorPage(props: PageProps) {
                 );
               })()}
           </div>
-          <IconButton
-            icon="chevron-right"
-            label="后一天"
-            onClick={() => setDate(shiftDay(isoDate, 1))}
-          />
-          {isoDate !== isoOf(new Date()) && (
-            <button type="button" className="sj-cat-del" onClick={() => setDate(isoOf(new Date()))}>
-              回到今天
-            </button>
-          )}
+          <p className="sj-ed-lunar">{lunarLine}</p>
         </div>
-        {showEpigraph && (
-          <p className="sj-ed-epigraph" aria-hidden="true">
-            {PHRASES[phraseIdx]}
-          </p>
+
+        {weather && (
+          <div className="sj-ed-weather" title={`${weather.label} · ${weather.city}`}>
+            <Icon name={weather.icon} size={26} />
+            <span>{Math.round(weather.temperature)}°C</span>
+          </div>
         )}
-        <div
-          className="sj-ed-cat"
-          ref={catRef}
-          onWheel={(e) => {
-            if (e.deltaY !== 0) cycleCategory(e.deltaY > 0 ? 1 : -1);
-          }}
-        >
+
+        <div className="sj-ed-actions">
+          <div
+            className="sj-ed-catwrap"
+            onWheel={(e) => {
+              if (e.deltaY !== 0) cycleCategory(e.deltaY > 0 ? 1 : -1);
+            }}
+          >
+            <Popover
+              label="切换分类"
+              align="start"
+              trigger={
+                <span className="sj-ed-catchip">
+                  <span className="sj-cat-dot" style={{ background: category.color }} />
+                  <span>{category.label}</span>
+                </span>
+              }
+            >
+              {categories.map((c) => (
+                <PopoverItem key={c.key} icon={c.icon} onClick={() => pickCategory(c)}>
+                  <span className="sj-cat-dot" style={{ background: c.color }} />
+                  {c.label}
+                  {(counts[c.key] ?? 0) > 0 && <span className="sj-cat-has">已有</span>}
+                </PopoverItem>
+              ))}
+            </Popover>
+          </div>
+          <IconButton
+            icon="undo"
+            label="撤销"
+            size={19}
+            className="sj-ed-icon sj-ed-optional"
+            disabled={!snap?.canUndo}
+            onClick={() => apiRef.current?.undo()}
+          />
+          <IconButton
+            icon="redo"
+            label="重做"
+            size={19}
+            className="sj-ed-icon sj-ed-optional"
+            disabled={!snap?.canRedo}
+            onClick={() => apiRef.current?.redo()}
+          />
+          <span className="sj-ed-vline" aria-hidden />
           <Popover
-            label="选择分类"
+            label="插入媒体"
+            align="end"
             trigger={
-              <span className="sj-ed-cat-trigger">
-                <span className="sj-cat-dot" style={{ background: category.color }} />
-                <span className="sj-ed-cat-label">{category.label}</span>
+              <span className="sj-ed-more">
+                <Icon name="image" size={19} />
               </span>
             }
           >
-            {categories.map((c) => (
-              <PopoverItem key={c.key} icon={c.icon} onClick={() => pickCategory(c)}>
-                <span className="sj-cat-dot" style={{ background: c.color }} />
-                {c.label}
-                {(counts[c.key] ?? 0) > 0 && <span className="sj-cat-has">已有</span>}
-              </PopoverItem>
-            ))}
+            <PopoverItem icon="image" onClick={() => apiRef.current?.insertMedia("image")}>
+              图片
+            </PopoverItem>
+            <PopoverItem icon="mic" onClick={() => apiRef.current?.insertMedia("audio")}>
+              音频
+            </PopoverItem>
+            <PopoverItem icon="video" onClick={() => apiRef.current?.insertMedia("video")}>
+              视频
+            </PopoverItem>
           </Popover>
-          <Popover label="更多操作" trigger={<Icon name="more-horizontal" size={20} />}>
+          <IconButton
+            icon="link"
+            label="添加链接"
+            size={19}
+            className="sj-ed-icon"
+            disabled={!snap}
+            onClick={openLink}
+          />
+          <Popover
+            label="更多操作"
+            trigger={
+              <span className="sj-ed-more">
+                <Icon name="more-horizontal" size={20} />
+              </span>
+            }
+          >
             <PopoverItem icon="pen-line" onClick={() => setSettings({ epigraph: !showEpigraph })}>
               {showEpigraph ? "关闭题记" : "显示题记"}
             </PopoverItem>
@@ -357,18 +471,56 @@ export default function EditorPage(props: PageProps) {
             >
               换一句题记
             </PopoverItem>
-            <PopoverItem icon="file-text" onClick={() => doExport("md")}>
-              导出为 Markdown
+            <Divider />
+            <div className="sj-menu-label">格式</div>
+            <PopoverItem onClick={() => apiRef.current?.setHeading(1)}>大标题</PopoverItem>
+            <PopoverItem onClick={() => apiRef.current?.setHeading(2)}>小标题</PopoverItem>
+            <PopoverItem onClick={() => apiRef.current?.setParagraph()}>正文</PopoverItem>
+            <PopoverItem onClick={() => apiRef.current?.toggleBlockquote()}>引用</PopoverItem>
+            <PopoverItem onClick={() => apiRef.current?.toggleList(false)}>无序列表</PopoverItem>
+            <PopoverItem onClick={() => apiRef.current?.toggleList(true)}>有序列表</PopoverItem>
+            <PopoverItem onClick={() => apiRef.current?.toggleCode()}>代码块</PopoverItem>
+            <PopoverItem onClick={() => apiRef.current?.insertHr()}>分割线</PopoverItem>
+            <PopoverItem onClick={() => apiRef.current?.clearMarks()}>清除格式</PopoverItem>
+            <div className="sj-color-row" role="group" aria-label="文字颜色">
+              {COLORS.map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  className="sj-color-swatch"
+                  style={{ background: c }}
+                  aria-label={`文字颜色 ${c}`}
+                  title={`文字颜色 ${c}`}
+                  onClick={() => apiRef.current?.toggleColor(c)}
+                />
+              ))}
+            </div>
+            <Divider />
+            <PopoverItem icon="book-open" onClick={() => apiRef.current?.toggleReading()}>
+              {snap?.reading ? "退出阅读模式" : "阅读模式"}
             </PopoverItem>
-            <PopoverItem icon="download" onClick={() => doExport("txt")}>
-              导出为 TXT
+            <PopoverItem
+              icon="moon"
+              onClick={() => props.onThemeMode(props.themeMode === "dark" ? "light" : "dark")}
+            >
+              切换深浅色
+            </PopoverItem>
+            <PopoverItem icon="sun" onClick={() => props.onThemeMode("system")}>
+              跟随系统外观
+            </PopoverItem>
+            <Divider />
+            <PopoverItem icon="file-text" onClick={() => setExportOpen(true)}>
+              导出本篇
             </PopoverItem>
             <PopoverItem icon="trash" tone="danger" onClick={() => setDeleteOpen(true)}>
               删除本篇
             </PopoverItem>
           </Popover>
+          <span className="sj-ed-status" data-state={snap?.saveState ?? "idle"} aria-live="polite">
+            {statusText}
+          </span>
         </div>
-      </div>
+      </header>
 
       <div className="sj-ed-main">
         {removed ? (
@@ -386,6 +538,8 @@ export default function EditorPage(props: PageProps) {
             createOnMount={removed}
             apiRef={apiRef}
             onSaved={refreshCounts}
+            onSnapshot={setSnap}
+            epigraph={showEpigraph ? PHRASES[phraseIdx] : undefined}
           />
         )}
       </div>
@@ -400,6 +554,72 @@ export default function EditorPage(props: PageProps) {
             <Button onClick={() => setDeleteOpen(false)}>取消</Button>
             <Button variant="destructive" loading={deleting} onClick={confirmDelete}>
               删除
+            </Button>
+          </>
+        }
+      />
+
+      <Dialog
+        open={linkOpen}
+        onClose={() => setLinkOpen(false)}
+        title="添加链接"
+        description="链接会应用到当前选中的文字；留空并移除则取消已有链接。"
+        footer={
+          <>
+            <Button onClick={() => setLinkOpen(false)}>取消</Button>
+            <Button
+              onClick={() => {
+                apiRef.current?.removeLink();
+                setLinkOpen(false);
+              }}
+            >
+              移除链接
+            </Button>
+            <Button
+              variant="primary"
+              onClick={() => {
+                const url = linkVal.trim();
+                if (!/^https?:\/\//i.test(url)) {
+                  toast("请输入以 http(s):// 开头的链接", "error");
+                  return;
+                }
+                apiRef.current?.setLink(url);
+                setLinkOpen(false);
+              }}
+            >
+              确定
+            </Button>
+          </>
+        }
+      >
+        <TextInput
+          aria-label="链接地址"
+          placeholder="https://"
+          value={linkVal}
+          onChange={(e) => setLinkVal(e.currentTarget.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              const url = linkVal.trim();
+              if (/^https?:\/\//i.test(url)) {
+                apiRef.current?.setLink(url);
+                setLinkOpen(false);
+              }
+            }
+          }}
+        />
+      </Dialog>
+
+      <Dialog
+        open={exportOpen}
+        onClose={() => setExportOpen(false)}
+        title="导出本篇"
+        description="导出最近一次保存的版本（Markdown 或纯文本）。"
+        footer={
+          <>
+            <Button onClick={() => setExportOpen(false)}>取消</Button>
+            <Button onClick={() => void doExport("txt")}>导出 TXT</Button>
+            <Button variant="primary" onClick={() => void doExport("md")}>
+              导出 Markdown
             </Button>
           </>
         }

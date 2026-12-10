@@ -1,4 +1,4 @@
-﻿import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Button, Dialog, SelectInput, TextInput, Toggle, useToast } from "../../components";
 import {
   appLockDisable,
@@ -17,7 +17,6 @@ import {
   lastBackup,
   listConflicts,
   listSnapshots,
-  listTrash,
   normalizeError,
   openDataDir,
   revealPath,
@@ -26,9 +25,7 @@ import {
   pickRestorePath,
   previewImportBundle,
   previewRestore,
-  purgeEntry,
   restoreBackup,
-  restoreEntry,
   saveDiagnostics,
   softDelete,
 } from "../../ipc/client";
@@ -70,11 +67,11 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
   const s = useSettings();
   const categories = useCategories();
   const [group, setGroup] = useState<(typeof GROUPS)[number]>("外观");
+  // 备份方式：默认普通（不加密 .sujian）；开启后为加密备份（.sujianx）。
+  const [encrypt, setEncrypt] = useState(false);
   const [clearOpen, setClearOpen] = useState(false);
   const [clearing, setClearing] = useState(false);
   const [exporting, setExporting] = useState(false);
-  const [trash, setTrash] = useState<EntryDTO[] | null>(null);
-  const [pendingPurge, setPendingPurge] = useState<string | null>(null);
   const [bundleBusy, setBundleBusy] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [importCtx, setImportCtx] = useState<{ path: string; preview: ImportPreviewDTO } | null>(
@@ -132,39 +129,11 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
     try {
       const n = await clearData();
       setClearOpen(false);
-      setTrash(null);
       toast(n > 0 ? `已将 ${n} 篇移入回收站（30 天内可恢复）` : "没有可清空的日记", "success");
     } catch (e) {
       toast(`清空失败：${normalizeError(e).message}`, "error");
     } finally {
       setClearing(false);
-    }
-  };
-
-  const loadTrash = () => {
-    listTrash()
-      .then(setTrash)
-      .catch(() => setTrash([]));
-  };
-
-  const doRestore = async (id: string) => {
-    try {
-      await restoreEntry(id);
-      loadTrash();
-      toast("已恢复到时间轴");
-    } catch {
-      toast("恢复失败", "error");
-    }
-  };
-
-  const doPurge = async (id: string) => {
-    try {
-      await purgeEntry(id);
-      setPendingPurge(null);
-      loadTrash();
-      toast("已彻底删除");
-    } catch (e) {
-      toast(`删除失败：${normalizeError(e).message}`, "error");
     }
   };
 
@@ -456,6 +425,26 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
                   label="纸张质感"
                 />
               </Row>
+              <Row
+                label="顶部天气"
+                hint="默认关闭。开启并填写城市后才会联网（素笺唯一的网络请求），失败时自动隐藏。"
+              >
+                <Toggle
+                  checked={s.weatherEnabled}
+                  onChange={(v) => set({ weatherEnabled: v })}
+                  label="顶部天气"
+                />
+              </Row>
+              {s.weatherEnabled && (
+                <Row label="天气城市" hint="用于首页日期旁的温度，30 分钟内复用缓存。">
+                  <TextInput
+                    aria-label="天气城市"
+                    placeholder="例如：杭州"
+                    value={s.weatherCity}
+                    onChange={(e) => set({ weatherCity: e.currentTarget.value })}
+                  />
+                </Row>
+              )}
               <Row label="正文文字" hint="只影响日记正文。">
                 <SelectInput
                   aria-label="正文字体"
@@ -464,7 +453,8 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
                     set({ bodyFont: e.currentTarget.value as UserSettings["bodyFont"] })
                   }
                 >
-                  <option value="system">系统默认</option>
+                  <option value="serif">宋体 / 衬线</option>
+                  <option value="system">系统无衬线</option>
                   <option value="wenkai">霞鹜文楷</option>
                 </SelectInput>
               </Row>
@@ -476,10 +466,10 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
                     set({ fontSize: e.currentTarget.value as UserSettings["fontSize"] })
                   }
                 >
-                  <option value="standard">标准 · 17px</option>
-                  <option value="small">稍小 · 15px</option>
-                  <option value="large">稍大 · 19px</option>
-                  <option value="xl">最大 · 21px</option>
+                  <option value="standard">标准 · 20px</option>
+                  <option value="small">稍小 · 18px</option>
+                  <option value="large">稍大 · 22px</option>
+                  <option value="xl">最大 · 24px</option>
                 </SelectInput>
               </Row>
             </div>
@@ -488,7 +478,7 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
           {group === "写作" && (
             <div className="sj-set-group">
               <h3>写作空间</h3>
-              <Row label="显示每日题记" hint="题记可随时关闭，正文空间优先。">
+              <Row label="显示每日题记" hint="标题为空时显示一句题记，开始书写后自动让位给正文。">
                 <Toggle
                   checked={s.epigraph}
                   onChange={(v) => set({ epigraph: v })}
@@ -514,63 +504,91 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
           {group === "分类管理" && <CategoriesPanel />}
           {group === "备份与恢复" && (
             <div className="sj-set-group">
-              <h3>加密备份与恢复</h3>
+              <h3>备份与恢复</h3>
               <p className="sj-page-sub">
-                本地优先，备份默认关闭。备份内容离开设备前用 Argon2id + AES-256-GCM 逐对象加密；
-                <b>口令不存储、不可找回</b>
-                ，忘记口令将无法恢复。邮箱备份不是实时同步，失败不影响本地日记。
+                本地优先，备份默认关闭。可选择<b>普通备份</b>（明文
+                <code>.sujian</code>，可跨设备带走）或<b>加密备份</b>（Argon2id + AES-256-GCM 的
+                <code>.sujianx</code>，<b>口令不存储、不可找回</b>
+                ，忘记口令将无法恢复）。邮箱备份不是实时同步，失败不影响本地日记。
               </p>
-              <Row label="上次备份" hint="最近一次成功生成的加密备份。">
-                {lastBk === undefined ? (
-                  <span className="sj-note">读取中…</span>
-                ) : lastBk ? (
-                  <span
-                    className="sj-note"
-                    style={{
-                      display: "inline-flex",
-                      gap: 10,
-                      alignItems: "center",
-                      flexWrap: "wrap",
-                    }}
+              <Row label="加密备份" hint="关闭＝普通备份（.sujian）；开启＝加密备份（.sujianx）。">
+                <Toggle checked={encrypt} onChange={setEncrypt} label="加密备份" />
+              </Row>
+
+              {!encrypt ? (
+                <>
+                  <Row
+                    label="导出全量数据"
+                    hint="打包全部日记、分类与媒体为 .sujian 保存到本地，可跨设备带走。"
                   >
-                    <span>
-                      {new Date(lastBk.atMs).toLocaleString()} · {lastBk.entries} 篇 ·{" "}
-                      {lastBk.path.split(/[\\/]/).pop()}
-                    </span>
-                    <Button variant="ghost" onClick={doRevealBackup}>
-                      打开位置
+                    <Button loading={bundleBusy} onClick={doExportBundle}>
+                      导出
                     </Button>
-                  </span>
-                ) : (
-                  <span className="sj-note">尚无备份</span>
-                )}
-              </Row>
-              <Row label="备份口令" hint="用于派生加密密钥，仅本次使用，不落盘、不写入日志。">
-                <TextInput
-                  type="password"
-                  aria-label="备份口令"
-                  value={backupPw}
-                  onChange={(e) => setBackupPw(e.currentTarget.value)}
-                  placeholder="设置一个强口令"
-                  autoComplete="new-password"
-                />
-              </Row>
-              <Row
-                label="创建加密备份"
-                hint="把全部日记与媒体加密为 .sujianx，保存到本地（本阶段不外发邮箱）。"
-              >
-                <Button loading={creating} disabled={!backupPw} onClick={doCreateBackup}>
-                  生成 .sujianx
-                </Button>
-              </Row>
-              <Row
-                label="从加密备份恢复"
-                hint="选择 .sujianx，先解密做差异预览并确认，再合并；同键冲突不覆盖，保留可见副本或按你选择跳过。"
-              >
-                <Button disabled={!backupPw} onClick={startRestore}>
-                  选择并预览
-                </Button>
-              </Row>
+                  </Row>
+                  <Row
+                    label="导入数据"
+                    hint="从 .sujian 包导入；导入前先校验并预览。同键冲突不覆盖，按你的选择跳过或保留为可见副本。"
+                  >
+                    <Button disabled={bundleBusy} onClick={startImport}>
+                      选择并导入
+                    </Button>
+                  </Row>
+                </>
+              ) : (
+                <>
+                  <Row label="上次备份" hint="最近一次成功生成的加密备份。">
+                    {lastBk === undefined ? (
+                      <span className="sj-note">读取中…</span>
+                    ) : lastBk ? (
+                      <span
+                        className="sj-note"
+                        style={{
+                          display: "inline-flex",
+                          gap: 10,
+                          alignItems: "center",
+                          flexWrap: "wrap",
+                        }}
+                      >
+                        <span>
+                          {new Date(lastBk.atMs).toLocaleString()} · {lastBk.entries} 篇 ·{" "}
+                          {lastBk.path.split(/[\\/]/).pop()}
+                        </span>
+                        <Button variant="ghost" onClick={doRevealBackup}>
+                          打开位置
+                        </Button>
+                      </span>
+                    ) : (
+                      <span className="sj-note">尚无备份</span>
+                    )}
+                  </Row>
+                  <Row label="备份口令" hint="用于派生加密密钥，仅本次使用，不落盘、不写入日志。">
+                    <TextInput
+                      type="password"
+                      aria-label="备份口令"
+                      value={backupPw}
+                      onChange={(e) => setBackupPw(e.currentTarget.value)}
+                      placeholder="设置一个强口令"
+                      autoComplete="new-password"
+                    />
+                  </Row>
+                  <Row
+                    label="创建加密备份"
+                    hint="把全部日记与媒体加密为 .sujianx，保存到本地（本阶段不外发邮箱）。"
+                  >
+                    <Button loading={creating} disabled={!backupPw} onClick={doCreateBackup}>
+                      生成 .sujianx
+                    </Button>
+                  </Row>
+                  <Row
+                    label="从加密备份恢复"
+                    hint="选择 .sujianx，先解密做差异预览并确认，再合并；同键冲突不覆盖，保留可见副本或按你选择跳过。"
+                  >
+                    <Button disabled={!backupPw} onClick={startRestore}>
+                      选择并预览
+                    </Button>
+                  </Row>
+                </>
+              )}
             </div>
           )}
           {group === "隐私与安全" && (
@@ -655,58 +673,6 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
               <Row label="导出诊断包" hint="仅运行环境元信息，保存到系统下载目录。">
                 <Button loading={exporting} onClick={exportDiagnostics}>
                   导出诊断
-                </Button>
-              </Row>
-              <Row label="回收站" hint="删除的日记保留 30 天。">
-                <Button onClick={loadTrash}>查看</Button>
-              </Row>
-              {trash && (
-                <div className="sj-trash">
-                  {trash.length === 0 ? (
-                    <p className="sj-note">回收站为空。</p>
-                  ) : (
-                    trash.map((t) => (
-                      <div key={t.id} className="sj-trash-row">
-                        <span>
-                          {fmtDate(t.entryDate)} · {labelOf(categories, t.categoryKey)}
-                        </span>
-                        <span className="sj-trash-actions">
-                          <button
-                            type="button"
-                            className="sj-cat-del"
-                            onClick={() => doRestore(t.id)}
-                          >
-                            恢复
-                          </button>
-                          <button
-                            type="button"
-                            className="sj-cat-del sj-cat-del--danger"
-                            onClick={() =>
-                              pendingPurge === t.id ? doPurge(t.id) : setPendingPurge(t.id)
-                            }
-                          >
-                            {pendingPurge === t.id ? "确认彻底删除？" : "彻底删除"}
-                          </button>
-                        </span>
-                      </div>
-                    ))
-                  )}
-                </div>
-              )}
-              <Row
-                label="导出全量数据"
-                hint="打包全部日记、分类与媒体为 .sujian 保存到本地，可跨设备带走。"
-              >
-                <Button loading={bundleBusy} onClick={doExportBundle}>
-                  导出
-                </Button>
-              </Row>
-              <Row
-                label="导入数据"
-                hint="从 .sujian 包导入；导入前先校验并预览。同键冲突不覆盖，按你的选择跳过或保留为可见副本。"
-              >
-                <Button disabled={bundleBusy} onClick={startImport}>
-                  选择并导入
                 </Button>
               </Row>
               <Row
