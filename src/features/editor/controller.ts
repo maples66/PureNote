@@ -1,4 +1,4 @@
-import { EditorState, Plugin, PluginKey, type Command } from "prosemirror-state";
+import { EditorState, Plugin, PluginKey, TextSelection, type Command } from "prosemirror-state";
 import type { Node } from "prosemirror-model";
 import { EditorView, type NodeView } from "prosemirror-view";
 import { history, redo, undo } from "prosemirror-history";
@@ -106,8 +106,9 @@ export class EditorController {
       state: this.buildState(initialDoc),
       attributes: { class: "sj-pm", "aria-label": "日记正文" },
       nodeViews: {
-        audio: mediaNodeView("audio", "音频"),
-        video: mediaNodeView("video", "视频"),
+        audio: audioNodeView,
+        video: videoNodeView,
+        image: imageNodeView,
       },
       dispatchTransaction: (tr) => this.view.updateState(this.view.state.apply(tr)),
     });
@@ -139,7 +140,7 @@ export class EditorController {
             return false;
           },
           drop: (_view, event) => {
-            const files = imageFiles((event as DragEvent).dataTransfer?.files);
+            const files = mediaFiles((event as DragEvent).dataTransfer?.files);
             if (files.length) {
               this.opts.onFiles?.(files);
               return true; // 阻止默认，避免插入原始内容
@@ -147,7 +148,7 @@ export class EditorController {
             return false;
           },
           paste: (_view, event) => {
-            const files = imageFiles((event as ClipboardEvent).clipboardData?.files);
+            const files = mediaFiles((event as ClipboardEvent).clipboardData?.files);
             if (files.length) {
               this.opts.onFiles?.(files);
               return true;
@@ -155,6 +156,14 @@ export class EditorController {
             return false;
           },
         },
+      },
+      // #1：文档末尾若为媒体等叶子块，补一个空段落，保证光标可定位到媒体下方继续编辑。
+      appendTransaction: (_trs, _old, state) => {
+        const last = state.doc.lastChild;
+        if (last && !last.isTextblock) {
+          return state.tr.insert(state.doc.content.size, N("paragraph").create());
+        }
+        return null;
       },
       view: () => ({
         update: (view, prev) => {
@@ -204,14 +213,16 @@ export class EditorController {
       saveState: this.saveState,
       composing: this.composing,
       reading: this.readingMode,
-      hasTextSelection: !this.view.state.selection.empty,
+      // #3：仅「文本选区」才算 hasTextSelection；节点选区（图片/媒体，带 .node）不触发气泡。
+      // 用鸭子类型而非 instanceof，避免打包器重复实例导致 instanceof 失效。
+      hasTextSelection: !state.selection.empty && !("node" in state.selection),
     };
   }
 
   /** 选区矩形（视口坐标）；无文本选区返回 null。用于定位气泡工具条。 */
   selectionRect(): { top: number; left: number; bottom: number } | null {
     const { state } = this.view;
-    if (state.selection.empty) return null;
+    if (state.selection.empty || "node" in state.selection) return null;
     const from = this.view.coordsAtPos(state.selection.from);
     const to = this.view.coordsAtPos(state.selection.to);
     return {
@@ -440,7 +451,14 @@ export class EditorController {
   }
   insertMedia(kind: "image" | "audio" | "video", attrs: Record<string, unknown>): void {
     this.run((s, d) => {
-      d?.(s.tr.replaceSelectionWith(N(kind).create(attrs)).scrollIntoView());
+      const tr = s.tr.replaceSelectionWith(N(kind).create(attrs));
+      // #1：媒体后补一个空段落并把光标定位进去，方便在媒体下方继续编辑（避免光标只能停在媒体前）。
+      const afterPos = tr.selection.to;
+      const next = tr.doc.nodeAt(afterPos);
+      if (!next || !next.isTextblock) tr.insert(afterPos, N("paragraph").create());
+      const $p = tr.doc.resolve(afterPos + 1);
+      tr.setSelection(TextSelection.near($p));
+      d?.(tr.scrollIntoView());
       return true;
     });
   }
@@ -487,53 +505,390 @@ function buildShortcuts() {
   };
 }
 
-/** 从 FileList 中筛出图片文件。 */
-function imageFiles(files?: FileList | null): File[] {
+/** 从 FileList 中筛出受支持的媒体文件（图片 / 音频 / 视频）。 */
+function mediaFiles(files?: FileList | null): File[] {
   if (!files) return [];
-  return Array.from(files).filter((f) => f.type.startsWith("image/"));
+  return Array.from(files).filter(
+    (f) =>
+      f.type.startsWith("image/") || f.type.startsWith("audio/") || f.type.startsWith("video/"),
+  );
 }
 
 /**
- * 音频/视频 NodeView：渲染真实的 <audio>/<video controls>，可播放、视频可全屏。
- * 源用节点 `src` 属性（插入时由 convertFileSrc 生成的 asset URL）。NodeView 让媒体元素在
- * 事务更新间持久存在（避免每次重渲染打断播放）；控件内事件不回传给 ProseMirror。
+ * 音频 NodeView：自定义播放模板（播放/暂停 + 可拖拽进度条 + 时间），不使用浏览器原生
+ * `<audio controls>`（其三点菜单会暴露下载/倍速等，观感差）。含右上角删除按钮。
+ * 隐藏的 `<audio>` 元素负责解码与播放；NodeView 让它在事务间持久存在，避免打断播放。
  */
-function mediaNodeView(tag: "audio" | "video", label: string) {
-  return (node: Node): NodeView => {
-    const dom = document.createElement("div");
-    dom.className = `sj-media sj-media--${tag}`;
-    dom.setAttribute("data-node", tag);
-    const renderSrc = (src: string) => {
-      dom.textContent = "";
-      if (!src) {
-        const span = document.createElement("span");
-        span.className = "sj-media__empty";
-        span.textContent = `（未选择${label}文件）`;
-        dom.append(span);
-        return;
+function audioNodeView(node: Node, view: EditorView, getPos: () => number | undefined): NodeView {
+  const dom = document.createElement("div");
+  dom.className = "sj-audio";
+  dom.setAttribute("data-node", "audio");
+
+  const audio = document.createElement("audio");
+  audio.preload = "metadata";
+
+  const play = document.createElement("button");
+  play.type = "button";
+  play.className = "sj-audio__play";
+  play.setAttribute("aria-label", "播放");
+  play.textContent = "▶";
+
+  const track = document.createElement("div");
+  track.className = "sj-audio__track";
+  track.setAttribute("role", "slider");
+  track.setAttribute("aria-label", "播放进度");
+  track.setAttribute("aria-valuemin", "0");
+  track.setAttribute("aria-valuemax", "100");
+  track.setAttribute("aria-valuenow", "0");
+  const fill = document.createElement("div");
+  fill.className = "sj-audio__fill";
+  track.append(fill);
+
+  const time = document.createElement("span");
+  time.className = "sj-audio__time";
+  time.textContent = "0:00 / 0:00";
+
+  const del = document.createElement("button");
+  del.type = "button";
+  del.className = "sj-image__del";
+  del.setAttribute("aria-label", "删除音频");
+  del.title = "删除音频";
+  del.textContent = "×";
+
+  let placeholder: HTMLElement | null = null;
+
+  const fmt = (s: number) => {
+    if (!Number.isFinite(s) || s < 0) s = 0;
+    const m = Math.floor(s / 60);
+    const ss = Math.floor(s % 60);
+    return `${m}:${ss.toString().padStart(2, "0")}`;
+  };
+  const sync = () => {
+    const d = audio.duration || 0;
+    const c = audio.currentTime || 0;
+    const pct = d ? (c / d) * 100 : 0;
+    fill.style.width = `${pct}%`;
+    track.setAttribute("aria-valuenow", String(Math.round(pct)));
+    time.textContent = `${fmt(c)} / ${fmt(d)}`;
+  };
+
+  const setSrc = (src: string) => {
+    if (!src) {
+      if (!placeholder) {
+        placeholder = document.createElement("span");
+        placeholder.className = "sj-media__empty";
+        placeholder.textContent = "（未选择音频文件）";
       }
-      const el = document.createElement(tag) as HTMLMediaElement;
-      el.setAttribute("controls", "");
-      el.setAttribute("preload", "metadata");
-      if (tag === "video") el.setAttribute("playsinline", "");
-      el.setAttribute("src", src);
-      dom.append(el);
+      play.style.display = "none";
+      track.style.display = "none";
+      time.style.display = "none";
+      if (!placeholder.parentNode) dom.insertBefore(placeholder, del);
+      audio.removeAttribute("src");
+      return;
+    }
+    if (placeholder) {
+      placeholder.remove();
+      placeholder = null;
+    }
+    play.style.display = "";
+    track.style.display = "";
+    time.style.display = "";
+    audio.setAttribute("src", src);
+  };
+
+  dom.append(audio, play, track, time, del);
+  setSrc((node.attrs.src as string) || "");
+
+  play.addEventListener("click", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (audio.paused) void audio.play().catch(() => undefined);
+    else audio.pause();
+  });
+  audio.addEventListener("play", () => {
+    play.textContent = "⏸";
+    play.setAttribute("aria-label", "暂停");
+  });
+  audio.addEventListener("pause", () => {
+    play.textContent = "▶";
+    play.setAttribute("aria-label", "播放");
+  });
+  audio.addEventListener("ended", () => {
+    play.textContent = "▶";
+    play.setAttribute("aria-label", "播放");
+  });
+  audio.addEventListener("timeupdate", sync);
+  audio.addEventListener("loadedmetadata", sync);
+
+  const seekAt = (clientX: number) => {
+    const rect = track.getBoundingClientRect();
+    if (!rect.width) return;
+    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    const d = audio.duration || 0;
+    if (d) {
+      audio.currentTime = ratio * d;
+      sync();
+    }
+  };
+  track.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    seekAt(e.clientX);
+    const move = (ev: PointerEvent) => seekAt(ev.clientX);
+    const up = () => {
+      document.removeEventListener("pointermove", move);
+      document.removeEventListener("pointerup", up);
     };
-    renderSrc((node.attrs.src as string) || "");
-    return {
-      dom,
-      stopEvent: (event) => dom.contains(event.target as globalThis.Node),
-      ignoreMutation: () => true,
-      selectNode: () => dom.classList.add("sj-media--selected"),
-      deselectNode: () => dom.classList.remove("sj-media--selected"),
-      update: (nd) => {
-        const next = (nd.attrs.src as string) || "";
-        const cur = dom.querySelector(tag)?.getAttribute("src") || "";
-        if (next !== cur) renderSrc(next);
-        return true;
-      },
-      destroy: () => {},
+    document.addEventListener("pointermove", move);
+    document.addEventListener("pointerup", up);
+  });
+
+  const onDelete = () => {
+    const pos = getPos();
+    if (pos == null) return;
+    const nd = view.state.doc.nodeAt(pos);
+    if (!nd) return;
+    view.dispatch(view.state.tr.delete(pos, pos + nd.nodeSize));
+  };
+  del.addEventListener("click", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    onDelete();
+  });
+
+  return {
+    dom,
+    stopEvent: (event) => {
+      const t = event.target as globalThis.Node;
+      return play.contains(t) || track.contains(t) || del.contains(t) || t === audio;
+    },
+    ignoreMutation: () => true,
+    selectNode: () => dom.classList.add("sj-audio--selected"),
+    deselectNode: () => dom.classList.remove("sj-audio--selected"),
+    update: (nd) => {
+      setSrc((nd.attrs.src as string) || "");
+      return true;
+    },
+    destroy: () => {
+      audio.pause();
+    },
+  };
+}
+
+/**
+ * 图片 NodeView：#3 单击图片不弹文本气泡（节点选区，见 hasTextSelection）；
+ * 右下角拖拽按水平位移改宽度、高度 auto 锁定纵横比；右上角删除按钮移除图片。
+ * 宽度持久化到节点 attrs.width，导出/重开保持。
+ */
+function imageNodeView(node: Node, view: EditorView, getPos: () => number | undefined): NodeView {
+  const dom = document.createElement("div");
+  dom.className = "sj-image";
+  dom.setAttribute("data-node", "image");
+
+  const img = document.createElement("img");
+  img.draggable = false;
+  img.setAttribute("src", (node.attrs.src as string) || "");
+  img.setAttribute("alt", (node.attrs.alt as string) || "");
+
+  const del = document.createElement("button");
+  del.type = "button";
+  del.className = "sj-image__del";
+  del.setAttribute("aria-label", "删除图片");
+  del.title = "删除图片";
+  del.textContent = "×";
+
+  const handle = document.createElement("span");
+  handle.className = "sj-image__handle";
+  handle.setAttribute("role", "separator");
+  handle.setAttribute("aria-label", "拖拽调整图片大小");
+
+  dom.append(img, del, handle);
+
+  const applyWidth = (px: number | null) => {
+    img.style.width = px == null ? "" : `${Math.round(px)}px`;
+  };
+  applyWidth(typeof node.attrs.width === "number" ? (node.attrs.width as number) : null);
+
+  const onPointerDown = (e: PointerEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const startX = e.clientX;
+    const startW = img.getBoundingClientRect().width;
+    const maxW = Math.max(startW, (view.dom.clientWidth || startW) - 4);
+    const move = (ev: PointerEvent) => {
+      const w = Math.max(48, Math.min(maxW, startW + (ev.clientX - startX)));
+      applyWidth(w);
     };
+    const up = (ev: PointerEvent) => {
+      document.removeEventListener("pointermove", move);
+      document.removeEventListener("pointerup", up);
+      const pos = getPos();
+      if (pos == null) return;
+      const nd = view.state.doc.nodeAt(pos);
+      if (!nd) return;
+      const w = Math.max(48, Math.min(maxW, startW + (ev.clientX - startX)));
+      view.dispatch(
+        view.state.tr.setNodeMarkup(pos, undefined, { ...nd.attrs, width: Math.round(w) }),
+      );
+    };
+    document.addEventListener("pointermove", move);
+    document.addEventListener("pointerup", up);
+  };
+  handle.addEventListener("pointerdown", onPointerDown);
+
+  const onDelete = () => {
+    const pos = getPos();
+    if (pos == null) return;
+    const nd = view.state.doc.nodeAt(pos);
+    if (!nd) return;
+    view.dispatch(view.state.tr.delete(pos, pos + nd.nodeSize));
+  };
+  del.addEventListener("click", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    onDelete();
+  });
+
+  let current = node;
+  return {
+    dom,
+    // 仅拦截拖拽/删除控件上的事件；图片本体点击交给 ProseMirror 形成节点选区。
+    stopEvent: (event) => handle.contains(event.target as globalThis.Node),
+    ignoreMutation: () => true,
+    selectNode: () => dom.classList.add("sj-image--selected"),
+    deselectNode: () => dom.classList.remove("sj-image--selected"),
+    update: (nd) => {
+      if (nd.attrs.src !== current.attrs.src)
+        img.setAttribute("src", (nd.attrs.src as string) || "");
+      if (nd.attrs.alt !== current.attrs.alt)
+        img.setAttribute("alt", (nd.attrs.alt as string) || "");
+      applyWidth(typeof nd.attrs.width === "number" ? (nd.attrs.width as number) : null);
+      current = nd;
+      return true;
+    },
+    destroy: () => {
+      handle.removeEventListener("pointerdown", onPointerDown);
+    },
+  };
+}
+
+/**
+ * 视频 NodeView：#2 在可播放的 <video> 基础上，增加右下角等比拖拽缩放与右上角删除按钮，
+ * 与图片一致；宽度持久化到 attrs.width。原生控制条仍可用（仅拦截拖拽/删除控件的事件）。
+ */
+function videoNodeView(node: Node, view: EditorView, getPos: () => number | undefined): NodeView {
+  const dom = document.createElement("div");
+  dom.className = "sj-video";
+  dom.setAttribute("data-node", "video");
+
+  const del = document.createElement("button");
+  del.type = "button";
+  del.className = "sj-image__del";
+  del.setAttribute("aria-label", "删除视频");
+  del.title = "删除视频";
+  del.textContent = "×";
+
+  const handle = document.createElement("span");
+  handle.className = "sj-image__handle";
+  handle.setAttribute("role", "separator");
+  handle.setAttribute("aria-label", "拖拽调整视频大小");
+
+  let video: HTMLVideoElement | null = null;
+  let placeholder: HTMLElement | null = null;
+
+  // 无 src 时渲染占位（不创建 <video>），与音频一致；有 src 时渲染可播放视频。
+  const render = (nd: Node) => {
+    const src = (nd.attrs.src as string) || "";
+    if (!src) {
+      if (video) {
+        video.remove();
+        video = null;
+      }
+      if (!placeholder) {
+        placeholder = document.createElement("span");
+        placeholder.className = "sj-media__empty";
+        placeholder.textContent = "（未选择视频文件）";
+        dom.insertBefore(placeholder, del);
+      }
+      return;
+    }
+    if (placeholder) {
+      placeholder.remove();
+      placeholder = null;
+    }
+    if (!video) {
+      video = document.createElement("video");
+      video.setAttribute("controls", "");
+      video.setAttribute("preload", "metadata");
+      video.setAttribute("playsinline", "");
+      dom.insertBefore(video, del);
+    }
+    video.setAttribute("src", src);
+    if (nd.attrs.poster) video.setAttribute("poster", nd.attrs.poster as string);
+    const w = nd.attrs.width;
+    video.style.width = typeof w === "number" ? `${Math.round(w)}px` : "";
+  };
+
+  dom.append(del, handle);
+  render(node);
+
+  const onPointerDown = (e: PointerEvent) => {
+    const v = video;
+    if (!v) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const startX = e.clientX;
+    const startW = v.getBoundingClientRect().width;
+    const maxW = Math.max(startW, (view.dom.clientWidth || startW) - 4);
+    const move = (ev: PointerEvent) => {
+      const w = Math.max(80, Math.min(maxW, startW + (ev.clientX - startX)));
+      if (video) video.style.width = `${Math.round(w)}px`;
+    };
+    const up = (ev: PointerEvent) => {
+      document.removeEventListener("pointermove", move);
+      document.removeEventListener("pointerup", up);
+      const pos = getPos();
+      if (pos == null) return;
+      const nd = view.state.doc.nodeAt(pos);
+      if (!nd) return;
+      const w = Math.max(80, Math.min(maxW, startW + (ev.clientX - startX)));
+      view.dispatch(
+        view.state.tr.setNodeMarkup(pos, undefined, { ...nd.attrs, width: Math.round(w) }),
+      );
+    };
+    document.addEventListener("pointermove", move);
+    document.addEventListener("pointerup", up);
+  };
+  handle.addEventListener("pointerdown", onPointerDown);
+
+  const onDelete = () => {
+    const pos = getPos();
+    if (pos == null) return;
+    const nd = view.state.doc.nodeAt(pos);
+    if (!nd) return;
+    view.dispatch(view.state.tr.delete(pos, pos + nd.nodeSize));
+  };
+  del.addEventListener("click", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    onDelete();
+  });
+
+  return {
+    dom,
+    stopEvent: (event) =>
+      handle.contains(event.target as globalThis.Node) ||
+      del.contains(event.target as globalThis.Node),
+    ignoreMutation: () => true,
+    selectNode: () => dom.classList.add("sj-video--selected"),
+    deselectNode: () => dom.classList.remove("sj-video--selected"),
+    update: (nd) => {
+      render(nd);
+      return true;
+    },
+    destroy: () => {
+      handle.removeEventListener("pointerdown", onPointerDown);
+    },
   };
 }
 

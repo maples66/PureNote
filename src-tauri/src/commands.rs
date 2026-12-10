@@ -363,6 +363,43 @@ pub fn import_media_file(
         .map(|c| crate::media::import_media(&c, &dir, &bytes, &kind, &ext, &mime))?
 }
 
+/// 拖拽/粘贴导入音频/视频（按字节，内容寻址、去重、原样存储）；图片转交既有管线。
+#[tauri::command]
+pub fn import_media_bytes(
+    app: AppHandle,
+    db: State<Db>,
+    kind: String,
+    name: String,
+    bytes: Vec<u8>,
+) -> Result<MediaAsset, AppError> {
+    if kind != "audio" && kind != "video" {
+        return import_image_bytes(app, db, bytes);
+    }
+    let dir = media_dir(&app)?;
+    let raw_ext = PathBuf::from(&name)
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_lowercase();
+    let clean: String = raw_ext
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .take(6)
+        .collect();
+    let ext = if clean.is_empty() {
+        if kind == "audio" {
+            "m4a".to_string()
+        } else {
+            "mp4".to_string()
+        }
+    } else {
+        clean
+    };
+    let mime = mime_for(&kind, &ext);
+    db.lock()
+        .map(|c| crate::media::import_media(&c, &dir, &bytes, &kind, &ext, &mime))?
+}
+
 #[tauri::command]
 pub fn get_media(db: State<Db>, id: String) -> Result<MediaAsset, AppError> {
     db.lock().map(|c| crate::media::get_asset(&c, &id))?

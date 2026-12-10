@@ -10,7 +10,7 @@ test("输入正文 → 字数更新 → 800ms 后自动保存", async ({ page })
   const pm = page.locator(".sj-pm");
   await pm.click();
   await page.keyboard.type("今天去了公园散步");
-  await expect(page.locator(".sj-ed-foot .sj-note")).toContainText("约 8 字");
+  await expect(page.locator(".sj-ed-foot .sj-note")).toContainText("8 字");
   await expect
     .poll(
       async () =>

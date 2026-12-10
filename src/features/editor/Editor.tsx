@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useRef, useState, type MutableRefObject } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type MutableRefObject,
+} from "react";
 import "prosemirror-view/style/prosemirror.css";
 import { Button, Icon, useToast } from "../../components";
 import { EditorController, type EditorSnapshotView } from "./controller";
@@ -6,6 +13,7 @@ import { EntrySession } from "./persistence";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import {
   importImageBytes,
+  importMediaBytes,
   importMediaFile,
   isTauri,
   normalizeError,
@@ -69,6 +77,9 @@ export default function Editor({
   const [attempt, setAttempt] = useState(0);
   const [linkOpen, setLinkOpen] = useState(false);
   const [linkVal, setLinkVal] = useState("");
+  // #4：气泡实际宽度（含内联链接输入时更宽），用于把中心点夹在编辑区内，避免边缘被裁切。
+  const bubbleRef = useRef<HTMLDivElement>(null);
+  const [bubbleW, setBubbleW] = useState(160);
   // L6：保存成功状态短暂显示，1.5s 后淡出隐藏，不长期占位。
   const [showSaved, setShowSaved] = useState(false);
   useEffect(() => {
@@ -120,15 +131,28 @@ export default function Editor({
             onFiles: async (files) => {
               for (const f of files) {
                 try {
-                  const buf = new Uint8Array(await f.arrayBuffer());
-                  const asset = await importImageBytes(Array.from(buf));
-                  ctrlRef.current?.insertMedia("image", {
-                    mediaId: asset.id,
-                    src: convertFileSrc(asset.path),
-                    alt: "",
-                  });
+                  const buf = Array.from(new Uint8Array(await f.arrayBuffer()));
+                  const type = f.type || "";
+                  if (type.startsWith("image/")) {
+                    const asset = await importImageBytes(buf);
+                    ctrlRef.current?.insertMedia("image", {
+                      mediaId: asset.id,
+                      src: convertFileSrc(asset.path),
+                      alt: "",
+                    });
+                  } else if (type.startsWith("audio/") || type.startsWith("video/")) {
+                    const kind = type.startsWith("audio/") ? "audio" : "video";
+                    const asset = await importMediaBytes(kind, f.name, buf);
+                    ctrlRef.current?.insertMedia(kind, {
+                      mediaId: asset.id,
+                      src: convertFileSrc(asset.path),
+                      poster: "",
+                    });
+                  } else {
+                    toast("不支持的文件类型", "error");
+                  }
                 } catch {
-                  toast("图片导入失败", "error");
+                  toast("媒体导入失败", "error");
                 }
               }
             },
@@ -225,21 +249,52 @@ export default function Editor({
     const top = placeBelow
       ? Math.min(rect.bottom - surface.top + GAP, surface.height - BUBBLE_H)
       : Math.max(GAP, spaceAbove - BUBBLE_H - GAP);
-    const w = 150; // 近似气泡宽度，用于把水平位置夹在容器内
-    const left = Math.max(4, Math.min(rect.left - surface.left - 60, surface.width - w - 4));
+    const half = bubbleW / 2;
+    const center = rect.left - surface.left;
+    // 气泡以中心点定位（CSS translateX(-50%)）；把中心夹在 [4+half, width-4-half]，边缘也完整显示。
+    const left = Math.min(Math.max(center, 4 + half), Math.max(4 + half, surface.width - 4 - half));
     return { top, left } as const;
   })();
+
+  // 测量气泡真实宽度（链接输入展开时更宽），据此夹取位置。
+  useLayoutEffect(() => {
+    const el = bubbleRef.current;
+    if (!el) return;
+    const w = el.offsetWidth;
+    if (w > 0) setBubbleW((prev) => (Math.abs(prev - w) > 1 ? w : prev));
+  }, [linkOpen]);
 
   return (
     <div className="sj-editor">
       <input
         className="sj-ed-title"
-        placeholder="给今天一个标题（可选）"
+        placeholder="给今天一个标题"
         value={title}
         disabled={snap.reading || !!loadError}
         aria-label="日记标题"
         onChange={(e) => onTitle(e.currentTarget.value)}
       />
+
+      {!loadError && (
+        <Toolbar
+          snap={snap}
+          toggleMark={(n) => ctrl()?.toggleMark(n)}
+          setParagraph={() => ctrl()?.setParagraph()}
+          setHeading={(l) => ctrl()?.setHeading(l)}
+          toggleBlockquote={() => ctrl()?.toggleBlockquote()}
+          toggleList={(o) => ctrl()?.toggleList(o)}
+          toggleCode={() => ctrl()?.toggleCode()}
+          clearMarks={() => ctrl()?.clearMarks()}
+          toggleColor={(c) => ctrl()?.toggleColor(c)}
+          insertHr={() => ctrl()?.insertHr()}
+          insertImage={() => insertMediaByKind("image")}
+          insertAudio={() => insertMediaByKind("audio")}
+          insertVideo={() => insertMediaByKind("video")}
+          undo={() => ctrl()?.doUndo()}
+          redo={() => ctrl()?.doRedo()}
+          toggleReading={toggleReading}
+        />
+      )}
 
       <div
         className="sj-ed-surface"
@@ -261,7 +316,12 @@ export default function Editor({
         {!ready && !loadError && <div className="sj-ed-loading">正在载入今天的日记…</div>}
 
         {bubbleStyle && (
-          <div className="sj-bubble" style={bubbleStyle} onMouseDown={(e) => e.preventDefault()}>
+          <div
+            className="sj-bubble"
+            ref={bubbleRef}
+            style={bubbleStyle}
+            onMouseDown={(e) => e.preventDefault()}
+          >
             <button type="button" aria-label="加粗" onClick={() => ctrl()?.toggleMark("strong")}>
               <strong>B</strong>
             </button>
@@ -330,30 +390,9 @@ export default function Editor({
       </div>
 
       <div className="sj-ed-foot">
-        <span className="sj-note">{snap.composing ? "输入中…" : `约 ${snap.wordCount} 字`}</span>
+        <span className="sj-note">{snap.composing ? "输入中…" : `${snap.wordCount} 字`}</span>
         <span className={`sj-save sj-save--${snap.saveState}`}>{saveLabel}</span>
       </div>
-
-      {!loadError && (
-        <Toolbar
-          snap={snap}
-          toggleMark={(n) => ctrl()?.toggleMark(n)}
-          setParagraph={() => ctrl()?.setParagraph()}
-          setHeading={(l) => ctrl()?.setHeading(l)}
-          toggleBlockquote={() => ctrl()?.toggleBlockquote()}
-          toggleList={(o) => ctrl()?.toggleList(o)}
-          toggleCode={() => ctrl()?.toggleCode()}
-          clearMarks={() => ctrl()?.clearMarks()}
-          toggleColor={(c) => ctrl()?.toggleColor(c)}
-          insertHr={() => ctrl()?.insertHr()}
-          insertImage={() => insertMediaByKind("image")}
-          insertAudio={() => insertMediaByKind("audio")}
-          insertVideo={() => insertMediaByKind("video")}
-          undo={() => ctrl()?.doUndo()}
-          redo={() => ctrl()?.doRedo()}
-          toggleReading={toggleReading}
-        />
-      )}
     </div>
   );
 }

@@ -26,7 +26,7 @@ const BOTTOM_NAV: NavItem[] = [
 ];
 
 const TITLES: Record<ViewId, { title: string; hint: string }> = {
-  write: { title: "素笺", hint: "今天" },
+  write: { title: "素笺", hint: "" },
   timeline: { title: "时间轴", hint: "回顾" },
   calendar: { title: "日历", hint: "月视图" },
   search: { title: "搜索", hint: "全文检索" },
@@ -100,7 +100,7 @@ export default function AppShell({
         <header className="sj-topbar">
           <div className="sj-top-left">
             <strong>{title}</strong>
-            <span className="sj-top-hint">· {hint}</span>
+            {hint && <span className="sj-top-hint">· {hint}</span>}
           </div>
           <div className="sj-top-actions">
             <button

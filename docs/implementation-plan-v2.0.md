@@ -152,16 +152,17 @@ M0 固定为 2 周，任何高风险项未验证不得直接进入完整功能�
 - [x] 删除分类必须迁移；目标键冲突需保留副本。（`delete_category` 迁移并把同日冲突条目降级为副本，cargo 单测覆盖）
 - [x] 月日历聚合查询，色点最多 3 个 +N。（`calendar_month` cap3+N + hasMedia，cargo 单测；前端 `DayDots` 组件按上限渲染，vitest 覆盖）
 - [x] 当日详情 Sheet/Panel。（桌面内联 Panel、移动端底部 Sheet，均含分类点/媒体标记与打开入口；`useMediaQuery` 区分）
-- [x] 时间轴按年/月分组、虚拟滚动、媒体封面优先级。（`groupTimelineEntries`/`groupByDay` 分组 + 封面 video>image>audio + `computeWindow`/`VirtualList` 定高虚拟滚动 + 触底加载；cargo/vitest 单测覆盖窗口计算与只渲染可见行。行高为定高近似，真机极限流畅度待测）
-- [x] 单卡片分类切换保持高度稳定。（`groupByDay` + `DayCard`：同日多分类卡片内 tab 切换，`.sj-daycard-body` 固定 min-height 防跳动；vitest 覆盖切换与结构稳定）
+- [x] 时间轴重构为「中轴 + 左右交替节点」（M2 体验，本机完成）。（中间一条竖向坐标轴，节点为写过日记的日子，卡片左右交替；缩略容器固定尺寸，**媒体优先**（视频>图片，忽略音频）显示封面、纯文字条目显示标题+摘要；卡片外侧显示该日所有分类的颜色点，点击色点切换缩略内容；点击缩略**弹出预览对话框**放大显示整篇（按需 `getEntryByDate` 取正文/封面，视频首帧作封面），弹窗含「去编辑」按钮再跳编辑器；数据量大时按天**分批加载**——复合游标 `(entry_date,created_at,id)` + 变高虚拟滚动 + 触底续拉，防卡顿。顶部为左上角竖排分类筛选，整页占满内容宽度。`groupByDay`/`VirtualList` 单测 + vitest 覆盖媒体优先默认与色点切换）
+- [x] 单卡片分类切换保持高度稳定。（同日多分类合并为一个节点，外侧颜色点切换缩略内容；缩略容器固定高度，切换不跳动）
 - [x] FTS5 trigram 搜索，结果高亮、分页、筛选。（`search_page` 支持日期/分类/媒体筛选 + offset 分页 + hasMore，cargo 单测；前端筛选面板 + 加载更多）
 - [x] 明确 2 字中文搜索策略：FTS5 trigram 对不足 3 字查询的行为需实测；可用额外 LIKE/前缀回退，不能在未验证前宣称 2 字必定可命中。（**已实测**：≥3 字符走 FTS5 trigram；<3 或 FTS 空则 LIKE 回退。`cargo` 测试 `search_two_char_chinese_falls_back_to_like` 断言"同步"两字命中并高亮、"同步机"三字经 FTS 命中；另 10,000 行 `perf_10k_calendar_and_timeline` 验证聚合/分页查询耗时）
 
 ### 5.6 媒体（M3）
-- [ ] 图片：Photo Picker、相机、剪贴板、拖拽（桌面）。（已实现 + 单测：`tauri-plugin-dialog` 文件选择、剪贴板粘贴图片、桌面拖拽（`handleDOMEvents.drop/paste` → `import_image_bytes` → 插入节点）；**仅相机**属真机能力，未做）
+- [ ] 图片：Photo Picker、相机、剪贴板、拖拽（桌面）。（已实现 + 单测：`tauri-plugin-dialog` 文件选择、剪贴板粘贴、桌面拖拽（`handleDOMEvents.drop/paste` 现按类型分流：图片→`import_image_bytes`，音视频→`import_media_bytes`）→ 插入节点；图片节点另含右下角等比缩放 + 右上角删除。**仅相机**属真机能力，未做）
 - [x] 图片：方向修正、GPS EXIF 剥离、2048px WebP、缩略图 256/1024。（自写 JPEG/TIFF 解析读 Orientation 并旋转（不引 exif crate，单测 `jpeg_orientation_parses_exif`）；重编码 WebP 丢弃 EXIF/GPS；≤2048 缩放 + 256/1024 缩略图，单测 `process_image_resizes_and_strips_exif`）
-- [x] 音频：文件导入、播放/暂停（NodeView）。（`media::import_media` 按内容寻址存原样字节 + sha 去重，命令 `import_media_file`/`pick_media_file_by_kind`，工具栏「插入→音频」选文件导入并插入节点；ProseMirror NodeView 渲染真实 `<audio controls>`，跨事务持久不打断播放，源用 `convertFileSrc(url)` 走 asset 协议。**单测**：`import_media_stores_audio_video_and_dedupes`（Rust）、`audio 节点渲染为带 controls 的 <audio>`（vitest）。**遗留真机/平台能力**：录音、波形可视化，未做）
-- [x] 视频：文件导入、点击加载播放、全屏（NodeView）。（同上，NodeView 渲染 `<video controls playsinline preload=metadata>`，HTML5 原生播放与全屏。**单测**：`video 节点渲染为带 controls 的 <video>`。**遗留**：poster 首帧图生成需 ffmpeg/平台解码，未做）
+- [x] 音频：文件导入、播放/暂停（NodeView）。（`media::import_media` 按内容寻址存原样字节 + sha 去重，命令 `import_media_file`/`import_media_bytes`（拖拽/粘贴按字节导入）/`pick_media_file_by_kind`，工具栏「插入→音频」选文件导入并插入节点。**音频 NodeView 改为自绘播放模板**：播放/暂停 + 可拖拽进度条 + mm:ss 时间 + 右上角删除按钮，**不再使用浏览器原生 `<audio controls>`**（其三点菜单暴露下载/倍速，观感差）；隐藏的 `<audio>` 负责解码播放，跨事务持久不打断播放。**单测**：`import_media_stores_audio_video_and_dedupes`、`audio 节点渲染为带 src 的 <audio>`。**遗留真机/平台能力**：录音、音频波形可视化（未做，不伪造））
+- [x] 视频：文件导入、点击加载播放、全屏（NodeView）。（同上，NodeView 渲染 `<video controls playsinline preload=metadata>` + **右下角等比拖拽缩放**（宽度写 `attrs.width`）+ **右上角删除按钮**，HTML5 原生播放与全屏。**时间轴缩略/预览用视频首帧作封面**：静音 `<video>` 定位第 0 帧显示，客户端实现、无需 ffmpeg、无 canvas 跨域问题。**单测**：`video 节点渲染为带 controls 的 <video>`。**遗留**：导出/备份内嵌视频 poster 文件（首帧仅运行期显示））
+- [x] 媒体节点交互（M3，本机完成）。（① 单击图片/视频/音频**不弹文本选区气泡**——选区判断用鸭子类型 `!("node" in selection)` 区分文本/节点选区，规避 rolldown 打包下 `prosemirror-state` 重复实例导致 `instanceof` 失效；② 插入媒体后**自动补空段落并定位光标**，可在媒体下方回车继续编辑；文档末尾若为媒体叶子块由 `appendTransaction` 兜底补段落；③ 拖拽/粘贴过滤放行 image/audio/video（原仅 `image/*` 致音视频拖入无效）；④ 图片/视频右下角等比拖拽缩放 + 右上角删除，音频删除）
 - [x] 媒体节点只引用 MediaAsset。（schema 图片节点存 `mediaId`+展示属性，二进制与正文分离；`link_media` 关联表；单测覆盖）
 - [x] SHA-256 内容寻址去重。（`store_bytes_new` 按 sha 命名、同内容不重复落盘；`import_image` 命中同 sha 复用；cargo 单测 `import_dedupes_by_sha`）
 - [x] 垃圾回收：引用扫描、延迟物理删除、撤销窗口。（`mark_deleted`→`removed_at`；`gc` 仅删超窗口项，物理删主图+缩略图 sidecar+解链；迁移 v2 加 `removed_at`；cargo 单测 `gc_respects_undo_window`）
@@ -252,8 +253,8 @@ FTS5 trigram 的最短匹配长度与两字中文搜索验收存在潜在冲突�
 
 ### 7.2 阶段验收
 - M1：可安装双端；写 10,000 字；杀进程恢复草稿；分类唯一性通过。
-- M2：10,000 条数据时间轴滚动与搜索性能达标；日历聚合正确。
-- M3：媒体插入/播放/删除/导出导入往返一致；EXIF GPS 默认剥离。（**数据迁移已达成**：`.sujian` 导出/导入往返一致、manifest 校验、冲突不覆盖、媒体 sha 去重、失败回滚，均有 cargo 单测覆盖。**图片存储管线已完成**：方向修正/GPS 剥离/WebP/缩略图/去重/GC。**音视频文件导入 + NodeView 播放已完成**（`<audio>/<video controls>`，可播放、视频可全屏，Rust+vitest 覆盖）。**遗留（真机/平台能力，未伪造）**：相机、录音、音频波形、视频 poster（需 ffmpeg/平台）、中文 IME 真机专项）
+- M2：10,000 条数据时间轴滚动与搜索性能达标；日历聚合正确。（**时间轴已重构**为中轴 + 左右交替节点 + 媒体优先缩略 + 分类色点切换 + 预览弹窗 + 复合游标分批加载；`perf_10k_calendar_and_timeline` 验证聚合/分页查询耗时；搜索 FTS5+回退达标）
+- M3：媒体插入/播放/删除/导出导入往返一致；EXIF GPS 默认剥离。（**数据迁移已达成**：`.sujian` 导出/导入往返一致、manifest 校验、冲突不覆盖、媒体 sha 去重、失败回滚，均有 cargo 单测覆盖。**图片存储管线已完成**：方向修正/GPS 剥离/WebP/缩略图/去重/GC。**音视频文件导入 + 播放 + 缩放 + 删除已完成**（图片/视频右下角等比缩放、音视频右上角删除；音频自绘播放器；拖拽/粘贴按类型分流；视频时间轴首帧封面客户端实现，无需 ffmpeg）。**遗留（真机/平台能力，未伪造）**：相机、录音、音频波形可视化、导出内嵌视频 poster 文件、中文 IME 真机专项）
 - M4：真实 QQ 邮箱双端备份恢复；失败/断网/限流/磁盘满均不丢本地数据；冲突保留双份。（**本地加密核心已达成**：`.sujianx` Argon2id+HKDF+AES-256-GCM 逐对象、staging→预览→确认合并、冲突保留双份/跳过、失败整体回滚、错口令不改动库、结构性零外联，均有 cargo 单测覆盖。**仍属发布闸门未勾**：真实 QQ 邮箱双端往返、限流/断网/磁盘满、抓包证据、Android 逐字节 KAT、Security 审查——邮箱 Provider 依 M0 退出决策延后，不阻塞本地备份，未伪造）
 - M5：所有页面 Light/Dark、窄屏、200% 字号、键盘/屏幕阅读器检查通过。（**已达成**：Playwright e2e 21 passed 覆盖四档断点/200% 缩放/Tab 键盘/Popover Esc/首屏即编辑器/设置页截图；应用锁 PIN Argon2id + 启动门禁 + 数据目录/本地快照入口 + 网络审计脱敏不变量均实现并单测/可访问性测试覆盖。**平台能力项如实标注未接**：生物识别、锁屏截图策略、本地通知、托盘·全局快捷键(P1)、Android WorkManager）
 

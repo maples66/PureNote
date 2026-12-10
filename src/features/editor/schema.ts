@@ -36,26 +36,39 @@ const listSpecs: Record<string, NodeSpec> = {
 const mediaSpecs: Record<string, NodeSpec> = {
   // 媒体节点只存 mediaId 与展示属性，不内嵌二进制（与 §5.3 契约一致）。
   image: {
-    attrs: { mediaId: { default: null }, src: { default: "" }, alt: { default: "" } },
+    attrs: {
+      mediaId: { default: null },
+      src: { default: "" },
+      alt: { default: "" },
+      // #3：拖拽缩放后的显示宽度（px，null=自适应）。高度按纵横比 auto。
+      width: { default: null },
+    },
     group: "block",
     parseDOM: [
       {
         tag: "img[src]",
-        getAttrs: (dom) => ({
-          src: (dom as HTMLElement).getAttribute("src") || "",
-          alt: (dom as HTMLElement).getAttribute("alt") || "",
-          mediaId: (dom as HTMLElement).getAttribute("data-media-id") || null,
-        }),
+        getAttrs: (dom) => {
+          const el = dom as HTMLElement;
+          const w = parseInt(el.style.width || el.getAttribute("width") || "", 10);
+          return {
+            src: el.getAttribute("src") || "",
+            alt: el.getAttribute("alt") || "",
+            mediaId: el.getAttribute("data-media-id") || null,
+            width: Number.isFinite(w) ? w : null,
+          };
+        },
       },
     ],
-    toDOM: (node) => [
-      "img",
-      {
+    toDOM: (node) => {
+      const w = node.attrs.width as number | null;
+      const attrs: Record<string, string> = {
         src: node.attrs.src as string,
         alt: node.attrs.alt as string,
         "data-media-id": (node.attrs.mediaId as string | null) ?? "",
-      },
-    ],
+      };
+      if (typeof w === "number") attrs.style = `width:${w}px`;
+      return ["img", attrs];
+    },
   },
   audio: {
     attrs: { mediaId: { default: null }, src: { default: "" }, durationMs: { default: null } },
@@ -68,7 +81,13 @@ const mediaSpecs: Record<string, NodeSpec> = {
     ],
   },
   video: {
-    attrs: { mediaId: { default: null }, src: { default: "" }, poster: { default: "" } },
+    attrs: {
+      mediaId: { default: null },
+      src: { default: "" },
+      poster: { default: "" },
+      // #2：拖拽缩放后的显示宽度（px，null=自适应），高度按纵横比 auto。
+      width: { default: null },
+    },
     group: "block",
     parseDOM: [{ tag: "div[data-node='video']" }],
     toDOM: (node) => [

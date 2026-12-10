@@ -236,6 +236,15 @@ export function importImageBytes(bytes: number[]): Promise<MediaAssetDTO> {
   return callCommand<MediaAssetDTO>(COMMANDS.importImageBytes, { bytes });
 }
 
+/** 按字节导入音频/视频（拖拽/粘贴）；图片仍走 importImageBytes。 */
+export function importMediaBytes(
+  kind: "audio" | "video",
+  name: string,
+  bytes: number[],
+): Promise<MediaAssetDTO> {
+  return callCommand<MediaAssetDTO>(COMMANDS.importMediaBytes, { kind, name, bytes });
+}
+
 export function getMedia(id: string): Promise<MediaAssetDTO> {
   return callCommand<MediaAssetDTO>(COMMANDS.getMedia, { id });
 }

@@ -38,21 +38,26 @@ test.describe("L2 全站内容列左边缘对齐", () => {
     await page.goto("/");
     await page.locator(".sj-page").first().waitFor();
     const navs = ["时间轴", "日历", "搜索", "设置", "写日记"];
-    const lefts: number[] = [];
     for (const name of navs) {
       await page.getByRole("complementary", { name: "主导航" }).getByLabel(name).click();
-      const box = page.locator(".sj-page").first();
+      // 编辑页正文列 .sj-ed-main 会随窗口变宽而增大；其余视图正文列即 .sj-page。
+      // 统一不变量：列宽 ≥640 且在内容区水平居中（左右留白相等）。
+      const sel = name === "写日记" ? ".sj-ed-main" : ".sj-page";
+      const box = page.locator(sel).first();
       await box.waitFor({ state: "visible" });
-      const rect = await box.evaluate((el) => {
+      const m = await box.evaluate((el) => {
+        const content = el.closest(".sj-content");
         const b = el.getBoundingClientRect();
-        return { left: b.left, width: b.width };
+        const c = content.getBoundingClientRect();
+        return {
+          width: b.width,
+          leftGap: b.left - c.left,
+          rightGap: c.right - (b.left + b.width),
+        };
       });
-      expect(rect.width).toBeGreaterThanOrEqual(640);
-      lefts.push(rect.left);
+      expect(m.width).toBeGreaterThanOrEqual(640);
+      expect(Math.abs(m.leftGap - m.rightGap)).toBeLessThanOrEqual(2);
     }
-    expect(lefts).toHaveLength(navs.length);
-    const spread = Math.max(...lefts) - Math.min(...lefts);
-    expect(spread).toBeLessThanOrEqual(1);
   });
 });
 

@@ -19,27 +19,47 @@ function e(p: Partial<TimelineEntryDTO>): TimelineEntryDTO {
   };
 }
 
-describe("DayCard", () => {
-  it("单分类不显示切换器", () => {
+const catLabel = (k: string) => k;
+
+describe("DayCard（时间轴节点）", () => {
+  it("纯文字条目在缩略容器内显示标题", () => {
     const { container } = render(
-      <DayCard date="2026-12-09" items={[e({ id: "a", title: "只有一篇" })]} />,
+      <DayCard
+        date="2026-12-09"
+        items={[e({ id: "a", title: "只有一篇" })]}
+        side="right"
+        catLabel={catLabel}
+      />,
     );
-    expect(container.querySelector('[role="tablist"]')).toBeNull();
+    expect(container.querySelector(".sj-tlnode--right")).not.toBeNull();
     expect(screen.getByText("只有一篇")).toBeTruthy();
   });
 
-  it("同日多分类可切换，切换后卡片结构保持（高度稳定）", () => {
+  it("默认优先展示有图片封面的条目（媒体优先，忽略音频）", () => {
+    const items = [
+      e({ id: "a", categoryKey: "life", title: "生活篇" }), // 纯文字
+      e({ id: "b", categoryKey: "mood", coverKind: "audio", mediaCount: 1 }), // 音频（忽略）
+      e({ id: "c", categoryKey: "work", coverKind: "image", coverPath: "C:/m/x.webp" }), // 图片
+    ];
+    const { container } = render(
+      <DayCard date="2026-12-09" items={items} side="left" catLabel={catLabel} />,
+    );
+    // 默认选中图片条目 → 出现媒体占位（jsdom 无 asset，渲染 media-icon 而非文字）
+    expect(container.querySelector(".sj-tlnode__media-icon")).not.toBeNull();
+    expect(screen.queryByText("生活篇")).toBeNull();
+  });
+
+  it("点击分类色点切换缩略内容", () => {
     const items = [
       e({ id: "a", categoryKey: "life", title: "生活篇" }),
       e({ id: "b", categoryKey: "work", title: "工作篇" }),
     ];
-    const { container } = render(<DayCard date="2026-12-09" items={items} />);
-    const body = container.querySelector(".sj-daycard-body");
-    expect(body).not.toBeNull();
+    const { container } = render(
+      <DayCard date="2026-12-09" items={items} side="right" catLabel={catLabel} />,
+    );
     expect(screen.getByText("生活篇")).toBeTruthy();
-    fireEvent.click(screen.getByRole("tab", { name: /work/ }));
+    fireEvent.click(screen.getByRole("tab", { name: "work" }));
     expect(screen.getByText("工作篇")).toBeTruthy();
-    // 切换后仍是同一个卡片容器（未重建），高度基线不变
-    expect(container.querySelector(".sj-daycard-body")).toBe(body);
+    expect(container.querySelector(".sj-tlnode__card")).not.toBeNull();
   });
 });

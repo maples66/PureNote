@@ -55,6 +55,7 @@ pub fn run() {
             commands::pick_media_file,
             commands::pick_media_file_by_kind,
             commands::import_media_file,
+            commands::import_media_bytes,
             commands::get_today_entry,
             commands::get_or_create_entry,
             commands::get_entry_by_date,

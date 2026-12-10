@@ -269,6 +269,7 @@ export const COMMANDS = {
   importImage: "import_image",
   importImageBytes: "import_image_bytes",
   importMediaFile: "import_media_file",
+  importMediaBytes: "import_media_bytes",
   getMedia: "get_media",
   deleteMedia: "delete_media",
   restoreMedia: "restore_media",

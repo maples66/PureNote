@@ -69,6 +69,13 @@ export class EntrySession {
 
   /** 正式保存：无条目则先创建（懒建），乐观修订，成功后同步修订号并清除草稿。 */
   async persist(snap: EditorSnapshot): Promise<void> {
+    // #1：不保存空日记——尚无落库条目且无标题/正文/媒体时，直接跳过（避免切分类即生成空条）。
+    if (!this.id) {
+      const hasText = (snap.plainText || "").trim() !== "";
+      const hasMedia = /"(image|audio|video)"/.test(snap.bodyJson || "");
+      const hasTitle = (this.title || "").trim() !== "";
+      if (!hasText && !hasMedia && !hasTitle) return;
+    }
     if (isTauri()) {
       if (!this.id) {
         const created = await getOrCreateEntry(this.date, this.categoryKey);
