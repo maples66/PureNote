@@ -69,6 +69,17 @@ export default function Editor({
   const [attempt, setAttempt] = useState(0);
   const [linkOpen, setLinkOpen] = useState(false);
   const [linkVal, setLinkVal] = useState("");
+  // L6：保存成功状态短暂显示，1.5s 后淡出隐藏，不长期占位。
+  const [showSaved, setShowSaved] = useState(false);
+  useEffect(() => {
+    if (snap.saveState !== "saved") {
+      setShowSaved(false);
+      return;
+    }
+    setShowSaved(true);
+    const t = setTimeout(() => setShowSaved(false), 1500);
+    return () => clearTimeout(t);
+  }, [snap.saveState]);
   const toast = useToast();
 
   // 选区消失时收起内联链接输入。
@@ -191,7 +202,9 @@ export default function Editor({
     snap.saveState === "saving"
       ? "正在保存"
       : snap.saveState === "saved"
-        ? "已保存"
+        ? showSaved
+          ? "已保存"
+          : ""
         : snap.saveState === "dirty"
           ? "未保存"
           : snap.saveState === "error"

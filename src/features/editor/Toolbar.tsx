@@ -52,8 +52,8 @@ export function Toolbar(props: ToolbarProps) {
       aria-label="编辑工具栏"
       onMouseDown={(e) => e.preventDefault()}
     >
-      <IconButton icon="chevron-left" label="撤销" onClick={props.undo} disabled={!snap.canUndo} />
-      <IconButton icon="chevron-right" label="重做" onClick={props.redo} disabled={!snap.canRedo} />
+      <IconButton icon="undo" label="撤销" onClick={props.undo} disabled={!snap.canUndo} />
+      <IconButton icon="redo" label="重做" onClick={props.redo} disabled={!snap.canRedo} />
       <Divider vertical />
       <button
         type="button"

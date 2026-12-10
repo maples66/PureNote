@@ -205,6 +205,34 @@ pub fn process_image(bytes: &[u8]) -> Result<ProcessedImage, AppError> {
     })
 }
 
+/// M3：从已入库的图片主文件（WebP）按 `sha` 重新生成 256/1024 缩略图 sidecar。
+/// 用于导入恢复：主图字节已是规范化 WebP，直接缩放即可，避免重复归一化改变 sha。
+pub fn write_sidecars_from_main(dir: &Path, sha: &str, main: &[u8]) -> Result<(), AppError> {
+    let decoded = image::load_from_memory(main)
+        .map_err(|e| AppError::Internal(format!("解码主图失败: {e}")))?;
+    let ts = decoded.resize(
+        THUMB_SMALL,
+        THUMB_SMALL,
+        image::imageops::FilterType::Lanczos3,
+    );
+    let tl = decoded.resize(
+        THUMB_LARGE,
+        THUMB_LARGE,
+        image::imageops::FilterType::Lanczos3,
+    );
+    let ts_path = dir.join(format!("{sha}.t256.webp"));
+    if !ts_path.exists() {
+        fs::write(&ts_path, encode_webp(&ts)?)
+            .map_err(|e| AppError::Internal(format!("thumb: {e}")))?;
+    }
+    let tl_path = dir.join(format!("{sha}.t1024.webp"));
+    if !tl_path.exists() {
+        fs::write(&tl_path, encode_webp(&tl)?)
+            .map_err(|e| AppError::Internal(format!("thumb: {e}")))?;
+    }
+    Ok(())
+}
+
 fn row_to_asset(r: &rusqlite::Row) -> rusqlite::Result<MediaAsset> {
     let path: String = r.get("path")?;
     let url = Path::new(&path)
@@ -484,6 +512,18 @@ mod tests {
         b.push(0xFF);
         b.push(0xDA); // SOS
         b
+    }
+
+    #[test]
+    fn write_sidecars_from_main_creates_thumbnails() {
+        let dir = std::env::temp_dir().join(format!("purenote-sidecar-{}", std::process::id()));
+        let _ = fs::create_dir_all(&dir);
+        let sha = "a".repeat(64);
+        // 主文件为可解码图像字节；sidecar 应按 <sha>.t256.webp / .t1024.webp 落盘。
+        write_sidecars_from_main(&dir, &sha, &png(120, 80)).unwrap();
+        assert!(dir.join(format!("{sha}.t256.webp")).exists());
+        assert!(dir.join(format!("{sha}.t1024.webp")).exists());
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

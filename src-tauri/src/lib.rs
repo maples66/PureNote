@@ -96,6 +96,7 @@ pub fn run() {
             commands::restore_backup,
             commands::data_dirs,
             commands::open_data_dir,
+            commands::reveal_path,
             commands::app_lock_status,
             commands::app_lock_set,
             commands::app_lock_verify,

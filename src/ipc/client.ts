@@ -350,6 +350,11 @@ export function openDataDir(): Promise<void> {
   return callCommand<void>(COMMANDS.openDataDir);
 }
 
+/** 在系统文件管理器中打开给定文件所在目录（备份「打开位置」）。 */
+export function revealPath(path: string): Promise<void> {
+  return callCommand<void>(COMMANDS.revealPath, { path });
+}
+
 /** 创建本地一致性快照，返回路径。 */
 export function createSnapshot(label: string): Promise<string> {
   return callCommand<string>(COMMANDS.createSnapshot, { label });

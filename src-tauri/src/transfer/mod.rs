@@ -671,6 +671,10 @@ pub fn import_bundle(
                     fs::write(&dest, bytes)
                         .map_err(|e| AppError::Internal(format!("write media: {e}")))?;
                     staged.push(dest.clone());
+                    // M3：图片按 sha 重新生成缩略图 sidecar，导入后封面/日历不再破图。
+                    if m.kind == "image" {
+                        let _ = crate::media::write_sidecars_from_main(media_dir, &m.sha256, bytes);
+                    }
                 }
             }
             let final_id = m.id.clone();

@@ -296,6 +296,7 @@ export const COMMANDS = {
   lastBackup: "last_backup",
   dataDirs: "data_dirs",
   openDataDir: "open_data_dir",
+  revealPath: "reveal_path",
   createSnapshot: "create_snapshot",
   listSnapshots: "list_snapshots",
 } as const;

@@ -20,6 +20,7 @@ import {
   listTrash,
   normalizeError,
   openDataDir,
+  revealPath,
   pickExportPath,
   pickImportPath,
   pickRestorePath,
@@ -132,10 +133,7 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
       const n = await clearData();
       setClearOpen(false);
       setTrash(null);
-      toast(
-        n > 0 ? `已将 ${n} 篇移入回收站（30 天内可恢复）` : "没有可清空的日记",
-        "success",
-      );
+      toast(n > 0 ? `已将 ${n} 篇移入回收站（30 天内可恢复）` : "没有可清空的日记", "success");
     } catch (e) {
       toast(`清空失败：${normalizeError(e).message}`, "error");
     } finally {
@@ -242,7 +240,11 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
     setCreating(true);
     try {
       const s = await createBackup(backupPw);
-      if (s) toast(`已生成加密备份：${s.entries} 篇 / ${s.media} 媒体（口令不存储，丢失不可恢复）`, "success");
+      if (s)
+        toast(
+          `已生成加密备份：${s.entries} 篇 / ${s.media} 媒体（口令不存储，丢失不可恢复）`,
+          "success",
+        );
     } catch (e) {
       toast(`备份失败：${normalizeError(e).message}`, "error");
     } finally {
@@ -367,6 +369,16 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
       await openDataDir();
     } catch (e) {
       toast(`打开目录失败：${normalizeError(e).message}`, "error");
+    }
+  };
+
+  // F19：一键打开上次备份所在目录。
+  const doRevealBackup = async () => {
+    if (!lastBk) return;
+    try {
+      await revealPath(lastBk.path);
+    } catch (e) {
+      toast(`打开位置失败：${normalizeError(e).message}`, "error");
     }
   };
 
@@ -504,16 +516,30 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
             <div className="sj-set-group">
               <h3>加密备份与恢复</h3>
               <p className="sj-page-sub">
-                本地优先，备份默认关闭。备份内容离开设备前用 Argon2id + AES-256-GCM
-                逐对象加密；<b>口令不存储、不可找回</b>，忘记口令将无法恢复。邮箱备份不是实时同步，失败不影响本地日记。
+                本地优先，备份默认关闭。备份内容离开设备前用 Argon2id + AES-256-GCM 逐对象加密；
+                <b>口令不存储、不可找回</b>
+                ，忘记口令将无法恢复。邮箱备份不是实时同步，失败不影响本地日记。
               </p>
               <Row label="上次备份" hint="最近一次成功生成的加密备份。">
                 {lastBk === undefined ? (
                   <span className="sj-note">读取中…</span>
                 ) : lastBk ? (
-                  <span className="sj-note">
-                    {new Date(lastBk.atMs).toLocaleString()} · {lastBk.entries} 篇 ·{" "}
-                    {lastBk.path.split(/[\\/]/).pop()}
+                  <span
+                    className="sj-note"
+                    style={{
+                      display: "inline-flex",
+                      gap: 10,
+                      alignItems: "center",
+                      flexWrap: "wrap",
+                    }}
+                  >
+                    <span>
+                      {new Date(lastBk.atMs).toLocaleString()} · {lastBk.entries} 篇 ·{" "}
+                      {lastBk.path.split(/[\\/]/).pop()}
+                    </span>
+                    <Button variant="ghost" onClick={doRevealBackup}>
+                      打开位置
+                    </Button>
                   </span>
                 ) : (
                   <span className="sj-note">尚无备份</span>
@@ -529,12 +555,18 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
                   autoComplete="new-password"
                 />
               </Row>
-              <Row label="创建加密备份" hint="把全部日记与媒体加密为 .sujianx，保存到本地（本阶段不外发邮箱）。">
+              <Row
+                label="创建加密备份"
+                hint="把全部日记与媒体加密为 .sujianx，保存到本地（本阶段不外发邮箱）。"
+              >
                 <Button loading={creating} disabled={!backupPw} onClick={doCreateBackup}>
                   生成 .sujianx
                 </Button>
               </Row>
-              <Row label="从加密备份恢复" hint="选择 .sujianx，先解密做差异预览并确认，再合并；同键冲突不覆盖，保留可见副本或按你选择跳过。">
+              <Row
+                label="从加密备份恢复"
+                hint="选择 .sujianx，先解密做差异预览并确认，再合并；同键冲突不覆盖，保留可见副本或按你选择跳过。"
+              >
                 <Button disabled={!backupPw} onClick={startRestore}>
                   选择并预览
                 </Button>
@@ -639,7 +671,11 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
                           {fmtDate(t.entryDate)} · {labelOf(categories, t.categoryKey)}
                         </span>
                         <span className="sj-trash-actions">
-                          <button type="button" className="sj-cat-del" onClick={() => doRestore(t.id)}>
+                          <button
+                            type="button"
+                            className="sj-cat-del"
+                            onClick={() => doRestore(t.id)}
+                          >
                             恢复
                           </button>
                           <button
@@ -657,7 +693,10 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
                   )}
                 </div>
               )}
-              <Row label="导出全量数据" hint="打包全部日记、分类与媒体为 .sujian 保存到本地，可跨设备带走。">
+              <Row
+                label="导出全量数据"
+                hint="打包全部日记、分类与媒体为 .sujian 保存到本地，可跨设备带走。"
+              >
                 <Button loading={bundleBusy} onClick={doExportBundle}>
                   导出
                 </Button>
@@ -670,7 +709,10 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
                   选择并导入
                 </Button>
               </Row>
-              <Row label="冲突副本" hint="导入/恢复产生的同日同分类重复条目会保留为可见副本，可在此清理。">
+              <Row
+                label="冲突副本"
+                hint="导入/恢复产生的同日同分类重复条目会保留为可见副本，可在此清理。"
+              >
                 <Button onClick={refreshConflicts}>查看</Button>
               </Row>
               {conflicts && (
@@ -804,7 +846,9 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
                 </SelectInput>
               </label>
             )}
-            <p className="sj-note">恢复先解密到 staging 再预览，确认后才合并；失败整体回滚，绝不覆盖你已有的日记。</p>
+            <p className="sj-note">
+              恢复先解密到 staging 再预览，确认后才合并；失败整体回滚，绝不覆盖你已有的日记。
+            </p>
           </div>
         </Dialog>
       )}

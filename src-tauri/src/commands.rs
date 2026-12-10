@@ -633,6 +633,18 @@ pub fn open_data_dir(app: AppHandle) -> Result<(), AppError> {
         .map_err(|e| AppError::Internal(format!("open dir: {e}")))
 }
 
+/// F19：在系统文件管理器中打开给定文件所在目录（备份「打开位置」）。
+#[tauri::command]
+pub fn reveal_path(app: AppHandle, path: String) -> Result<(), AppError> {
+    use tauri_plugin_opener::OpenerExt;
+    let p = PathBuf::from(&path);
+    let dir = p.parent().map(|d| d.to_path_buf()).unwrap_or(p);
+    std::fs::create_dir_all(&dir).map_err(|e| AppError::Internal(format!("mkdir: {e}")))?;
+    app.opener()
+        .open_path(dir.display().to_string(), None::<String>)
+        .map_err(|e| AppError::Internal(format!("open dir: {e}")))
+}
+
 #[tauri::command]
 pub fn app_lock_status(db: State<Db>) -> Result<AppLockStatus, AppError> {
     db.lock().map(|c| applock::status(&c))?
