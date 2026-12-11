@@ -1010,7 +1010,9 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
                     >
                       <Toggle
                         checked={cloudCfg.enabled}
-                        onChange={(v) => patchCloud({ enabled: v })}
+                        onChange={(v) =>
+                          patchCloud({ enabled: v, ...(v ? { provider: "imap" as const } : {}) })
+                        }
                         label="启用云端备份"
                       />
                     </Row>
@@ -1035,6 +1037,16 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
                               保存
                             </Button>
                           </span>
+                        </Row>
+                        <Row
+                          label="备份文件夹"
+                          hint="邮箱内存放备份邮件的专用文件夹（须与上传时一致，建议英文名如 sujian）。"
+                        >
+                          <TextInput
+                            value={cloudCfg.folder}
+                            onChange={(e) => patchCloud({ folder: e.currentTarget.value })}
+                            aria-label="备份文件夹"
+                          />
                         </Row>
                         <Row
                           label="授权码"
@@ -1119,97 +1131,6 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
                             </div>
                           </div>
                         )}
-                        <details className="sj-adv">
-                          <summary>⚙️ 高级配置（服务器 / 分片 / 保留 / 文件夹）</summary>
-                          <div className="sj-adv__body">
-                            <Row
-                              label="传输通道"
-                              hint="选 IMAP 才会联网上传/恢复；仅本地＝不发起任何网络请求。"
-                            >
-                              <SelectInput
-                                aria-label="传输通道"
-                                value={cloudCfg.provider}
-                                onChange={(e) =>
-                                  patchCloud({
-                                    provider: e.currentTarget.value as BackupConfigDTO["provider"],
-                                  })
-                                }
-                              >
-                                <option value="local">仅本地</option>
-                                <option value="imap">IMAP</option>
-                              </SelectInput>
-                            </Row>
-                            <Row
-                              label="备份文件夹"
-                              hint="邮箱内用于存放备份邮件的专用文件夹（建议英文名）。"
-                            >
-                              <TextInput
-                                value={cloudCfg.folder}
-                                onChange={(e) => patchCloud({ folder: e.currentTarget.value })}
-                                aria-label="备份文件夹"
-                              />
-                            </Row>
-                            <Row label="IMAP 服务器" hint="默认 imap.qq.com : 993。">
-                              <span style={{ display: "inline-flex", gap: 8 }}>
-                                <TextInput
-                                  value={cloudCfg.imapHost}
-                                  onChange={(e) => patchCloud({ imapHost: e.currentTarget.value })}
-                                  aria-label="IMAP 主机"
-                                />
-                                <TextInput
-                                  type="number"
-                                  value={String(cloudCfg.imapPort)}
-                                  onChange={(e) =>
-                                    patchCloud({ imapPort: Number(e.currentTarget.value) || 0 })
-                                  }
-                                  aria-label="IMAP 端口"
-                                  style={{ width: 96 }}
-                                />
-                              </span>
-                            </Row>
-                            <Row
-                              label="分片大小 / 保留份数"
-                              hint="按邮箱大小上限分片；远端超出保留份数自动删最旧。"
-                            >
-                              <span
-                                style={{ display: "inline-flex", gap: 8, alignItems: "center" }}
-                              >
-                                <TextInput
-                                  type="number"
-                                  value={String(Math.round(cloudCfg.maxShardBytes / 1024))}
-                                  onChange={(e) =>
-                                    patchCloud({
-                                      maxShardBytes: (Number(e.currentTarget.value) || 0) * 1024,
-                                    })
-                                  }
-                                  aria-label="分片大小KB"
-                                  style={{ width: 110 }}
-                                />
-                                <span className="sj-note">KB × 保留</span>
-                                <TextInput
-                                  type="number"
-                                  value={String(cloudCfg.keepSnapshots)}
-                                  onChange={(e) =>
-                                    patchCloud({
-                                      keepSnapshots: Number(e.currentTarget.value) || 0,
-                                    })
-                                  }
-                                  aria-label="保留份数"
-                                  style={{ width: 72 }}
-                                />
-                                <span className="sj-note">份</span>
-                              </span>
-                            </Row>
-                            <Row
-                              label="保存高级设置"
-                              hint="保存服务器/文件夹/分片/保留等配置（不含授权码）。"
-                            >
-                              <Button loading={cloudBusy} onClick={saveCloud}>
-                                保存设置
-                              </Button>
-                            </Row>
-                          </div>
-                        </details>
                       </>
                     )}
                   </>
@@ -1256,7 +1177,8 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
                         {remoteSnaps.length === 0 ? (
                           <tr>
                             <td colSpan={4} className="sj-note">
-                              云端暂无备份。
+                              云端暂无备份。若你确定邮箱里有数据，请核对「备份文件夹 /
+                              邮箱地址」是否与上传时完全一致（重装后可能已重置）。
                             </td>
                           </tr>
                         ) : (
@@ -1565,7 +1487,9 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
         {remoteSnaps === undefined ? (
           <p className="sj-note">正在读取云端快照…</p>
         ) : remoteSnaps.length === 0 ? (
-          <p className="sj-note">云端暂无备份。</p>
+          <p className="sj-note">
+            云端暂无备份。请核对「备份文件夹 / 邮箱地址」是否与上传时完全一致（重装后可能已重置）。
+          </p>
         ) : (
           <div className="sj-cloud-list">
             {remoteSnaps.map((rs) => (
@@ -1642,6 +1566,16 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
           ⚠ 系统不存储明文口令，一旦遗忘无法找回数据。请务必牢记或自行做好记录。
         </p>
       </Dialog>
+
+      {cloudRestoreBusy && (
+        <div className="sj-busy-mask" role="status" aria-live="polite">
+          <div className="sj-busy-card">
+            <div className="sj-busy-spinner" />
+            <div className="sj-busy-text">正在从云端下载并解析备份…</div>
+            <div className="sj-busy-sub">数据较大时可能需要一会儿，请稍候</div>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

@@ -15,8 +15,8 @@
         "title": "素笺",
         "width": 1180,
         "height": 760,
-        "minWidth": 380,
-        "minHeight": 560,
+        "minWidth": 720,
+        "minHeight": 520,
         "resizable": true,
         "center": true,
         "dragDropEnabled": false

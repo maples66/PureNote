@@ -457,6 +457,25 @@ pub fn clear_backup_password() -> Result<(), AppError> {
     }
 }
 
+/// 云端配置镜像账号（存非机密元数据，供卸载重装后自动恢复配置）。
+const CFG_ACCOUNT: &str = "config";
+
+/// 把云端配置镜像到系统安全区（Windows 凭据管理器不随应用卸载清除）。
+pub fn save_config_mirror(cfg: &BackupConfig) {
+    if let Ok(json) = serde_json::to_string(cfg) {
+        if let Ok(entry) = keyring::Entry::new(KEYRING_SERVICE, CFG_ACCOUNT) {
+            let _ = entry.set_password(&json);
+        }
+    }
+}
+
+/// 读取镜像配置（无/损坏返回 None）。
+pub fn load_config_mirror() -> Option<BackupConfig> {
+    let entry = keyring::Entry::new(KEYRING_SERVICE, CFG_ACCOUNT).ok()?;
+    let json = entry.get_password().ok()?;
+    serde_json::from_str(&json).ok()
+}
+
 /// 解析本次操作应使用的口令：优先用传入值（一次性模式弹窗），
 /// 为空则回退读取安全区（持久模式）；都没有则报错引导设置。
 pub fn resolve_password(provided: &str) -> Result<String, AppError> {
@@ -474,8 +493,15 @@ pub fn resolve_password(provided: &str) -> Result<String, AppError> {
 type ImapSession = imap::Session<native_tls::TlsStream<std::net::TcpStream>>;
 
 fn require_net(cfg: &BackupConfig) -> Result<(), AppError> {
-    if !network_allowed(cfg) {
-        return Err(AppError::Offline);
+    if !cfg.enabled {
+        return Err(AppError::Validation(
+            "云端备份未启用：请在「备份与云存储 → 云端备份」打开「启用云端备份」并保存",
+        ));
+    }
+    if !matches!(cfg.provider.as_str(), "imap" | "smtp") {
+        return Err(AppError::Validation(
+            "传输通道当前为「仅本地」，不会联网；请在高级配置里改选 IMAP",
+        ));
     }
     cfg.validate()?;
     Ok(())
@@ -729,22 +755,49 @@ fn raw_with_stub(header_bytes: &[u8]) -> Vec<u8> {
     v
 }
 
-/// 列出远端快照（读清单 + 判定对象完整性），按日期新→旧。
-pub fn list_remote(cfg: &BackupConfig, auth: &str) -> Result<Vec<RemoteSnapshot>, AppError> {
-    require_net(cfg)?;
-    let mut client = imap_login(cfg, auth)?;
-    if client.select(&cfg.folder).is_err() {
-        let _ = client.logout();
-        return Ok(Vec::new());
+/// 云端索引：清单 (uid, snapshotId, date) 与 对象 hash → 分片 uid 列表。
+struct CloudIndex {
+    manifests: Vec<(u32, String, i64)>,
+    objects: std::collections::HashMap<String, Vec<u32>>,
+}
+
+/// 取一封邮件完整正文，解码为 (subject, body)。
+fn fetch_body(client: &mut ImapSession, uid: u32) -> Option<(String, Vec<u8>)> {
+    let fetches = client
+        .uid_fetch(uid.to_string().as_str(), "(BODY.PEEK[])")
+        .ok()?;
+    for f in fetches.iter() {
+        if let Some(sd) = decode_message(f.body().unwrap_or(&[])) {
+            return Some(sd);
+        }
     }
+    None
+}
+
+/// 取某 uid 的清单正文并解析（校验其 snapshotId 匹配）。
+fn fetch_manifest(
+    client: &mut ImapSession,
+    uid: u32,
+    prefix: &str,
+    expect_sid: &str,
+) -> Option<Manifest> {
+    let (subject, data) = fetch_body(client, uid)?;
+    if parse_manifest_subject(prefix, &subject).as_deref() != Some(expect_sid) {
+        return None;
+    }
+    serde_json::from_slice::<Manifest>(&data).ok()
+}
+
+/// 一次扫描建立云端索引：`uid_search("ALL")` + 逐封抓 header 分类。
+/// 不使用 QQ 不可靠的 SUBJECT 搜索——这是「能上传却列不到备份」的根因。
+fn scan_index(client: &mut ImapSession, prefix: &str) -> Result<CloudIndex, AppError> {
     let uids: Vec<u32> = client
         .uid_search("ALL")
         .map_err(|e| AppError::NetworkMsg(format!("imap search: {e}")))?
         .into_iter()
         .collect();
-    let mut manifests: Vec<(String, i64)> = Vec::new();
-    let mut present: std::collections::HashSet<String> = std::collections::HashSet::new();
-    // 逐个 UID 抓 header（QQ 对逗号 UID 列表敏感）。
+    let mut manifests: Vec<(u32, String, i64)> = Vec::new();
+    let mut objects: std::collections::HashMap<String, Vec<u32>> = std::collections::HashMap::new();
     for uid in uids {
         let fetches = client
             .uid_fetch(
@@ -756,57 +809,42 @@ pub fn list_remote(cfg: &BackupConfig, auth: &str) -> Result<Vec<RemoteSnapshot>
             let date_ms = f.internal_date().map(|d| d.timestamp_millis()).unwrap_or(0);
             let raw = f.header().unwrap_or(&[]).to_vec();
             if let Some((subject, _)) = decode_message(&raw_with_stub(&raw)) {
-                if let Some(sid) = parse_manifest_subject(&cfg.prefix, &subject) {
-                    manifests.push((sid, date_ms));
-                } else if let Some(meta) = parse_subject(&cfg.prefix, &subject) {
-                    present.insert(meta.snapshot_id.clone());
+                if let Some(sid) = parse_manifest_subject(prefix, &subject) {
+                    manifests.push((uid, sid, date_ms));
+                } else if let Some(meta) = parse_subject(prefix, &subject) {
+                    objects.entry(meta.snapshot_id).or_default().push(uid);
                 }
             }
         }
     }
+    Ok(CloudIndex { manifests, objects })
+}
+
+/// 列出远端快照（读清单 + 判定对象完整性），按日期新→旧。
+pub fn list_remote(cfg: &BackupConfig, auth: &str) -> Result<Vec<RemoteSnapshot>, AppError> {
+    require_net(cfg)?;
+    let mut client = imap_login(cfg, auth)?;
+    if client.select(&cfg.folder).is_err() {
+        let _ = client.logout();
+        return Ok(Vec::new());
+    }
+    let idx = scan_index(&mut client, &cfg.prefix)?;
     let mut out: Vec<RemoteSnapshot> = Vec::new();
-    for (sid, date_ms) in manifests {
-        let q = format!("SUBJECT \"{}\"", manifest_subject(&cfg.prefix, &sid));
-        let mu: Vec<u32> = client
-            .uid_search(&q)
-            .map_err(|e| AppError::NetworkMsg(format!("imap search: {e}")))?
-            .into_iter()
-            .collect();
-        let mut man: Option<Manifest> = None;
-        for uid in mu {
-            let fetches = client
-                .uid_fetch(uid.to_string().as_str(), "(BODY.PEEK[])")
-                .map_err(|e| AppError::NetworkMsg(format!("imap fetch: {e}")))?;
-            for f in fetches.iter() {
-                if let Some((subject, data)) = decode_message(f.body().unwrap_or(&[])) {
-                    if parse_manifest_subject(&cfg.prefix, &subject).as_deref()
-                        == Some(sid.as_str())
-                    {
-                        if let Ok(m) = serde_json::from_slice::<Manifest>(&data) {
-                            man = Some(m);
-                            break;
-                        }
-                    }
-                }
-            }
-            if man.is_some() {
-                break;
-            }
-        }
-        if let Some(m) = man {
+    for (uid, sid, date_ms) in &idx.manifests {
+        if let Some(m) = fetch_manifest(&mut client, *uid, &cfg.prefix, sid) {
             let total = m.members.len();
             let have = m
                 .members
                 .iter()
-                .filter(|r| present.contains(&r.hash))
+                .filter(|r| idx.objects.contains_key(&r.hash))
                 .count();
             out.push(RemoteSnapshot {
-                snapshot_id: sid,
+                snapshot_id: sid.clone(),
                 total,
                 have,
                 complete: total > 0 && have >= total,
                 bundle_len: m.bundle_len,
-                date_ms,
+                date_ms: *date_ms,
             });
         }
     }
@@ -815,7 +853,7 @@ pub fn list_remote(cfg: &BackupConfig, auth: &str) -> Result<Vec<RemoteSnapshot>
     Ok(out)
 }
 
-/// 下载指定快照：读清单 → 取回全部对象 → 重建 ZIP 字节。
+/// 下载指定快照：扫描索引 → 取清单 → 按 UID 取回全部对象 → 重建 ZIP 字节。
 pub fn fetch_bundle(
     cfg: &BackupConfig,
     auth: &str,
@@ -826,53 +864,26 @@ pub fn fetch_bundle(
     client
         .select(&cfg.folder)
         .map_err(|e| AppError::NetworkMsg(format!("imap select: {e}")))?;
-    let q = format!("SUBJECT \"{}\"", manifest_subject(&cfg.prefix, snapshot_id));
-    let mu: Vec<u32> = client
-        .uid_search(&q)
-        .map_err(|e| AppError::NetworkMsg(format!("imap search: {e}")))?
-        .into_iter()
-        .collect();
-    let mut manifest: Option<Manifest> = None;
-    for uid in mu {
-        let fetches = client
-            .uid_fetch(uid.to_string().as_str(), "(BODY.PEEK[])")
-            .map_err(|e| AppError::NetworkMsg(format!("imap fetch: {e}")))?;
-        for f in fetches.iter() {
-            if let Some((subject, data)) = decode_message(f.body().unwrap_or(&[])) {
-                if parse_manifest_subject(&cfg.prefix, &subject).as_deref() == Some(snapshot_id) {
-                    if let Ok(m) = serde_json::from_slice::<Manifest>(&data) {
-                        manifest = Some(m);
-                        break;
-                    }
-                }
-            }
-        }
-        if manifest.is_some() {
-            break;
-        }
-    }
-    let manifest = manifest.ok_or(AppError::NotFound {
-        what: "cloud manifest",
-    })?;
+    let idx = scan_index(&mut client, &cfg.prefix)?;
+    let muid = idx
+        .manifests
+        .iter()
+        .find(|(_, sid, _)| sid == snapshot_id)
+        .map(|(uid, _, _)| *uid)
+        .ok_or(AppError::NotFound {
+            what: "cloud manifest",
+        })?;
+    let manifest = fetch_manifest(&mut client, muid, &cfg.prefix, snapshot_id)
+        .ok_or(AppError::Validation("清单解析失败，云端数据可能不完整"))?;
     let mut members: Vec<(String, Vec<u8>)> = Vec::new();
     for r in &manifest.members {
-        let oq = format!("SUBJECT \"{} {}\"", cfg.prefix, r.hash);
-        let ou: Vec<u32> = client
-            .uid_search(&oq)
-            .map_err(|e| AppError::NetworkMsg(format!("imap search: {e}")))?
-            .into_iter()
-            .collect();
+        let uids = idx.objects.get(&r.hash).cloned().unwrap_or_default();
         let mut parts: Vec<Part> = Vec::new();
-        for uid in ou {
-            let fetches = client
-                .uid_fetch(uid.to_string().as_str(), "(BODY.PEEK[])")
-                .map_err(|e| AppError::NetworkMsg(format!("imap fetch: {e}")))?;
-            for f in fetches.iter() {
-                if let Some((subject, data)) = decode_message(f.body().unwrap_or(&[])) {
-                    if let Some(meta) = parse_subject(&cfg.prefix, &subject) {
-                        if meta.snapshot_id == r.hash {
-                            parts.push(Part { meta, data });
-                        }
+        for uid in uids {
+            if let Some((subject, data)) = fetch_body(&mut client, uid) {
+                if let Some(meta) = parse_subject(&cfg.prefix, &subject) {
+                    if meta.snapshot_id == r.hash {
+                        parts.push(Part { meta, data });
                     }
                 }
             }
@@ -893,88 +904,42 @@ pub fn delete_remote(cfg: &BackupConfig, auth: &str, snapshot_id: &str) -> Resul
         let _ = client.logout();
         return Ok(0);
     }
-    let q = format!("SUBJECT \"{}\"", manifest_subject(&cfg.prefix, snapshot_id));
-    let uids: Vec<u32> = client
-        .uid_search(&q)
-        .map_err(|e| AppError::NetworkMsg(format!("imap search: {e}")))?
-        .into_iter()
-        .collect();
-    let n = uids.len();
-    for uid in uids {
+    let idx = scan_index(&mut client, &cfg.prefix)?;
+    let mut n = 0usize;
+    for (uid, _sid, _) in idx
+        .manifests
+        .iter()
+        .filter(|(_, sid, _)| sid == snapshot_id)
+    {
         let _ = client.uid_store(uid.to_string(), "+FLAGS (\\Deleted)");
+        n += 1;
+    }
+    // 保留清单引用的对象集合
+    let mut referenced: std::collections::HashSet<String> = std::collections::HashSet::new();
+    for (uid, sid, _) in idx
+        .manifests
+        .iter()
+        .filter(|(_, sid, _)| sid != snapshot_id)
+    {
+        if let Some(m) = fetch_manifest(&mut client, *uid, &cfg.prefix, sid) {
+            for r in &m.members {
+                referenced.insert(r.hash.clone());
+            }
+        }
+    }
+    for (hash, uids) in &idx.objects {
+        if !referenced.contains(hash) {
+            for uid in uids {
+                let _ = client.uid_store(uid.to_string(), "+FLAGS (\\Deleted)");
+                n += 1;
+            }
+        }
     }
     if n > 0 {
         let _ = client.expunge();
     }
     let _ = client.logout();
-    let mut gc = 0usize;
-    if let Err(e) = gc_orphan_objects(cfg, auth) {
-        tracing::warn!("gc failed (non-fatal): {e}");
-    } else {
-        gc = 0;
-    }
-    Ok(n + gc)
-}
-
-/// 回收孤儿对象：删除不被任何清单引用的对象邮件。
-fn gc_orphan_objects(cfg: &BackupConfig, auth: &str) -> Result<usize, AppError> {
-    let mut client = imap_login(cfg, auth)?;
-    if client.select(&cfg.folder).is_err() {
-        let _ = client.logout();
-        return Ok(0);
-    }
-    let uids: Vec<u32> = client
-        .uid_search("ALL")
-        .map_err(|e| AppError::NetworkMsg(format!("imap search: {e}")))?
-        .into_iter()
-        .collect();
-    let mut obj_uids: Vec<(u32, String)> = Vec::new();
-    let mut man_uids: Vec<u32> = Vec::new();
-    for uid in uids {
-        let fetches = client
-            .uid_fetch(
-                uid.to_string().as_str(),
-                "(BODY.PEEK[HEADER.FIELDS (SUBJECT)])",
-            )
-            .map_err(|e| AppError::NetworkMsg(format!("imap fetch: {e}")))?;
-        for f in fetches.iter() {
-            let raw = f.header().unwrap_or(&[]).to_vec();
-            if let Some((subject, _)) = decode_message(&raw_with_stub(&raw)) {
-                if parse_manifest_subject(&cfg.prefix, &subject).is_some() {
-                    man_uids.push(uid);
-                } else if let Some(meta) = parse_subject(&cfg.prefix, &subject) {
-                    obj_uids.push((uid, meta.snapshot_id));
-                }
-            }
-        }
-    }
-    let mut referenced: std::collections::HashSet<String> = std::collections::HashSet::new();
-    for uid in man_uids {
-        let fetches = client
-            .uid_fetch(uid.to_string().as_str(), "(BODY.PEEK[])")
-            .map_err(|e| AppError::NetworkMsg(format!("imap fetch: {e}")))?;
-        for f in fetches.iter() {
-            if let Some((_, data)) = decode_message(f.body().unwrap_or(&[])) {
-                if let Ok(m) = serde_json::from_slice::<Manifest>(&data) {
-                    for r in &m.members {
-                        referenced.insert(r.hash.clone());
-                    }
-                }
-            }
-        }
-    }
-    let mut deleted = 0usize;
-    for (uid, hash) in obj_uids {
-        if !referenced.contains(&hash) {
-            let _ = client.uid_store(uid.to_string(), "+FLAGS (\\Deleted)");
-            deleted += 1;
-        }
-    }
-    if deleted > 0 {
-        let _ = client.expunge();
-    }
-    let _ = client.logout();
-    Ok(deleted)
+    Ok(n)
 }
 
 /// 应用保留策略：删除超出 keep_snapshots 的旧快照（含 GC）。
@@ -1002,15 +967,17 @@ pub fn prune_all_remote(cfg: &BackupConfig, auth: &str) -> Result<usize, AppErro
         let _ = client.logout();
         return Ok(0);
     }
-    let query = format!("SUBJECT \"{}\"", cfg.prefix);
-    let uids: Vec<u32> = client
-        .uid_search(&query)
-        .map_err(|e| AppError::NetworkMsg(format!("imap search: {e}")))?
-        .into_iter()
-        .collect();
-    let n = uids.len();
-    for uid in uids {
+    let idx = scan_index(&mut client, &cfg.prefix)?;
+    let mut n = 0usize;
+    for (uid, _, _) in &idx.manifests {
         let _ = client.uid_store(uid.to_string(), "+FLAGS (\\Deleted)");
+        n += 1;
+    }
+    for uids in idx.objects.values() {
+        for uid in uids {
+            let _ = client.uid_store(uid.to_string(), "+FLAGS (\\Deleted)");
+            n += 1;
+        }
     }
     if n > 0 {
         let _ = client.expunge();
@@ -1056,10 +1023,10 @@ mod tests {
 
     #[test]
     fn transmit_short_circuits_when_disabled_never_networks() {
-        // 关闭状态：upload_incremental 必须在任何网络前返回 Offline。
+        // 关闭状态：upload_incremental 必须在任何网络前返回可操作的校验错误。
         let c = BackupConfig::default();
         let err = upload_incremental(&c, "x", b"data", &Default::default(), |_, _| {}).unwrap_err();
-        assert!(matches!(err, AppError::Offline));
+        assert!(matches!(err, AppError::Validation(_)));
     }
 
     #[test]

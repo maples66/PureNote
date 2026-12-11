@@ -644,7 +644,16 @@ pub struct BackupConfigView {
 #[tauri::command]
 pub fn get_backup_config(db: State<Db>) -> Result<BackupConfigView, AppError> {
     let conn = db.lock()?;
-    let cfg = provider::load_config(&conn)?;
+    let mut cfg = provider::load_config(&conn)?;
+    // 重装后本地库被清空：若配置为空，尝试从系统安全区镜像恢复云端配置。
+    if cfg.email.trim().is_empty() {
+        if let Some(m) = provider::load_config_mirror() {
+            if !m.email.trim().is_empty() {
+                let _ = provider::save_config(&conn, &m);
+                cfg = m;
+            }
+        }
+    }
     let has = provider::has_auth_code(&cfg.email);
     Ok(BackupConfigView {
         config: cfg,
@@ -655,7 +664,9 @@ pub fn get_backup_config(db: State<Db>) -> Result<BackupConfigView, AppError> {
 #[tauri::command]
 pub fn save_backup_config(db: State<Db>, config: provider::BackupConfig) -> Result<(), AppError> {
     let conn = db.lock()?;
-    provider::save_config(&conn, &config)
+    provider::save_config(&conn, &config)?;
+    provider::save_config_mirror(&config);
+    Ok(())
 }
 
 #[tauri::command]

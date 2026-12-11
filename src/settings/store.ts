@@ -12,6 +12,8 @@ export interface UserSettings {
   /** 顶部天气：默认关闭；开启后按城市联网获取（唯一网络请求）。 */
   weatherEnabled: boolean;
   weatherCity: string;
+  /** 侧栏导航是否收起为图标栏（PC 端手动切换）。 */
+  navCollapsed: boolean;
 }
 
 const KEY = "purenote:settings";
@@ -25,6 +27,7 @@ export const DEFAULTS: UserSettings = {
   autoStart: false,
   weatherEnabled: false,
   weatherCity: "",
+  navCollapsed: false,
 };
 
 const FONT_SIZE: Record<UserSettings["fontSize"], string> = {

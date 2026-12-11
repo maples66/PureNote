@@ -1,11 +1,6 @@
-import { useState, type ReactNode } from "react";
-import { useToast } from "./Toast";
+import { type ReactNode } from "react";
 import Icon from "./Icon";
-import Button from "./Button";
-import Dialog from "./Dialog";
-import TextInput from "./TextInput";
-import { addCategory, isTauri } from "../ipc/client";
-import { refreshCategories, useCategories } from "../features/useCategories";
+import { setSettings, useSettings } from "../settings/store";
 import "./AppShell.css";
 
 export type ViewId = "write" | "timeline" | "calendar" | "search" | "stats" | "trash" | "settings";
@@ -93,41 +88,16 @@ export interface AppShellProps {
 export default function AppShell({
   activeView,
   onNavigate,
-  onCategory,
   theme,
   onToggleTheme,
   children,
 }: AppShellProps) {
   const { title, hint } = TITLES[activeView];
-  const categories = useCategories();
-  const toast = useToast();
-  const [addOpen, setAddOpen] = useState(false);
-  const [name, setName] = useState("");
-  const [busy, setBusy] = useState(false);
-
-  const submitCategory = async () => {
-    const label = name.trim();
-    if (!label) return;
-    if (!isTauri()) {
-      toast("分类的增删需在桌面/移动端应用内操作", "error");
-      return;
-    }
-    setBusy(true);
-    try {
-      await addCategory(label, "var(--sj-cat-custom)", "bookmark");
-      refreshCategories();
-      setName("");
-      setAddOpen(false);
-      toast(`已添加分类「${label}」`);
-    } catch {
-      toast("添加分类失败", "error");
-    } finally {
-      setBusy(false);
-    }
-  };
+  const collapsed = useSettings().navCollapsed;
+  const toggleNav = () => setSettings({ navCollapsed: !collapsed });
 
   return (
-    <div className="sj-app">
+    <div className={"sj-app" + (collapsed ? " is-collapsed" : "")}>
       <aside className="sj-sidebar" aria-label="主导航">
         <div className="sj-brand">
           <span className="sj-brand-mark" aria-hidden>
@@ -167,37 +137,19 @@ export default function AppShell({
               <span>设置</span>
             </button>
           </nav>
-
-          <div className="sj-cats">
-            <div className="sj-cats-head">
-              <span className="sj-cats-title">分类</span>
-              <button
-                type="button"
-                className="sj-cats-add"
-                aria-label="新建分类"
-                title="新建分类"
-                onClick={() => setAddOpen(true)}
-              >
-                <Icon name="plus" size={18} />
-              </button>
-            </div>
-            <ul className="sj-cat-list-nav">
-              {categories.map((c) => (
-                <li key={c.key}>
-                  <button
-                    type="button"
-                    className="sj-cat-btn"
-                    aria-label={`写「${c.label}」分类的日记`}
-                    onClick={() => onCategory?.(c.key)}
-                  >
-                    <span className="sj-cat-dot" style={{ background: c.color }} aria-hidden />
-                    <span>{c.label}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </div>
         </div>
+
+        <button
+          type="button"
+          className="sj-side-toggle"
+          onClick={toggleNav}
+          aria-label={collapsed ? "展开导航栏" : "收起导航栏"}
+          title={collapsed ? "展开导航栏" : "收起导航栏"}
+          aria-expanded={!collapsed}
+        >
+          <Icon name={collapsed ? "chevron-right" : "chevron-left"} size={18} />
+          {!collapsed && <span>收起导航</span>}
+        </button>
 
         <InkWash />
       </aside>
@@ -244,38 +196,6 @@ export default function AppShell({
           </button>
         ))}
       </nav>
-
-      <Dialog
-        open={addOpen}
-        onClose={() => setAddOpen(false)}
-        title="新建分类"
-        description="新分类会出现在侧栏与分类选择器中，可随时在设置中删除并迁移日记。"
-        footer={
-          <>
-            <Button onClick={() => setAddOpen(false)}>取消</Button>
-            <Button
-              variant="primary"
-              loading={busy}
-              disabled={!name.trim()}
-              onClick={submitCategory}
-            >
-              添加
-            </Button>
-          </>
-        }
-      >
-        <TextInput
-          aria-label="新分类名称"
-          placeholder="分类名称，例如：随笔"
-          value={name}
-          autoFocus
-          onChange={(e) => setName(e.currentTarget.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") void submitCategory();
-          }}
-        />
-        {!isTauri() && <p className="sj-note">浏览器预览中不可新增分类，请在应用内操作。</p>}
-      </Dialog>
     </div>
   );
 }
