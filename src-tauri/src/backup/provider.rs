@@ -44,6 +44,10 @@ pub struct BackupConfig {
     pub keep_snapshots: usize,
     /// IMAP APPEND 失败时是否走 SMTP 兜底发送。
     pub smtp_fallback: bool,
+    /// 是否加密备份（本地与云端共用）。默认开启。
+    pub encrypt: bool,
+    /// 口令保存方式：`"persistent"`（存系统安全区，自动使用）| `"once"`（一次性，用完即毁）。
+    pub password_mode: String,
 }
 
 impl Default for BackupConfig {
@@ -52,15 +56,17 @@ impl Default for BackupConfig {
             enabled: false,
             provider: "local".to_string(),
             email: String::new(),
-            folder: "素笺备份".to_string(),
+            folder: "sujian".to_string(),
             imap_host: "imap.qq.com".to_string(),
             imap_port: 993,
             smtp_host: "smtp.qq.com".to_string(),
             smtp_port: 465,
             prefix: "purenote".to_string(),
             max_shard_bytes: 4 * 1024 * 1024,
-            keep_snapshots: 3,
+            keep_snapshots: 1,
             smtp_fallback: true,
+            encrypt: true,
+            password_mode: "persistent".to_string(),
         }
     }
 }
@@ -210,11 +216,16 @@ pub fn render_message(from_to: &str, subject: &str, data: &[u8]) -> Vec<u8> {
 /// 从一条原始邮件字节里取出 Subject 与 base64 正文并解码。
 pub fn decode_message(raw: &[u8]) -> Option<(String, Vec<u8>)> {
     let text = String::from_utf8_lossy(raw);
-    let (head, body) = text.split_once("\r\n\r\n").or_else(|| text.split_once("\n\n"))?;
+    let (head, body) = text
+        .split_once("\r\n\r\n")
+        .or_else(|| text.split_once("\n\n"))?;
     let mut subject = None;
     for line in head.split('\n') {
         let line = line.trim_end_matches('\r');
-        if let Some(v) = line.strip_prefix("Subject:").or_else(|| line.strip_prefix("subject:")) {
+        if let Some(v) = line
+            .strip_prefix("Subject:")
+            .or_else(|| line.strip_prefix("subject:"))
+        {
             subject = Some(v.trim().to_string());
         }
     }
@@ -261,7 +272,9 @@ pub fn reassemble(parts: &[Part]) -> Result<Vec<u8>, AppError> {
         return Err(AppError::ValidationMsg("重组字节数与清单不符".into()));
     }
     if sha256_hex(&out) != first.meta.bundle_sha256 {
-        return Err(AppError::ValidationMsg("整包校验失败，数据可能不完整或被篡改".into()));
+        return Err(AppError::ValidationMsg(
+            "整包校验失败，数据可能不完整或被篡改".into(),
+        ));
     }
     Ok(out)
 }
@@ -306,19 +319,65 @@ pub fn load_config(conn: &rusqlite::Connection) -> Result<BackupConfig, AppError
         .transpose()
         .map_err(|e| AppError::Internal(format!("cfg row: {e}")))?;
     match row {
-        Some(j) => serde_json::from_str(&j).map_err(|e| AppError::Internal(format!("cfg parse: {e}"))),
+        Some(j) => {
+            serde_json::from_str(&j).map_err(|e| AppError::Internal(format!("cfg parse: {e}")))
+        }
         None => Ok(BackupConfig::default()),
     }
 }
 
 /// 保存备份配置（不含授权码）。
 pub fn save_config(conn: &rusqlite::Connection, cfg: &BackupConfig) -> Result<(), AppError> {
-    let json = serde_json::to_string(cfg).map_err(|e| AppError::Internal(format!("cfg enc: {e}")))?;
+    let json =
+        serde_json::to_string(cfg).map_err(|e| AppError::Internal(format!("cfg enc: {e}")))?;
     conn.execute(
         "INSERT OR REPLACE INTO settings(key,value_json,updated_at) VALUES(?1,?2,?3)",
         rusqlite::params![CFG_KEY, json, crate::time::now_ms()],
     )
     .map_err(|e| AppError::Internal(format!("cfg save: {e}")))?;
+    Ok(())
+}
+
+const OBJ_INDEX_KEY: &str = "cloud_obj_index";
+
+/// 读取本地已上传对象 hash 索引（缺省空集）。
+pub fn load_obj_index(conn: &rusqlite::Connection) -> std::collections::HashSet<String> {
+    let row: Option<String> = conn
+        .query_row(
+            "SELECT value_json FROM settings WHERE key=?1",
+            [OBJ_INDEX_KEY],
+            |r| r.get(0),
+        )
+        .unwrap_or(None);
+    match row {
+        Some(j) => serde_json::from_str::<Vec<String>>(&j)
+            .map(|v| v.into_iter().collect())
+            .unwrap_or_default(),
+        None => std::collections::HashSet::new(),
+    }
+}
+
+/// 保存本地对象 hash 索引。
+pub fn save_obj_index(
+    conn: &rusqlite::Connection,
+    set: &std::collections::HashSet<String>,
+) -> Result<(), AppError> {
+    let mut v: Vec<String> = set.iter().cloned().collect();
+    v.sort();
+    let json =
+        serde_json::to_string(&v).map_err(|e| AppError::Internal(format!("idx enc: {e}")))?;
+    conn.execute(
+        "INSERT OR REPLACE INTO settings(key,value_json,updated_at) VALUES(?1,?2,?3)",
+        rusqlite::params![OBJ_INDEX_KEY, json, crate::time::now_ms()],
+    )
+    .map_err(|e| AppError::Internal(format!("idx save: {e}")))?;
+    Ok(())
+}
+
+/// 清空本地对象索引（彻底清理云端后调用，令下次全量重传）。
+pub fn clear_obj_index(conn: &rusqlite::Connection) -> Result<(), AppError> {
+    conn.execute("DELETE FROM settings WHERE key=?1", [OBJ_INDEX_KEY])
+        .map_err(|e| AppError::Internal(format!("idx clear: {e}")))?;
     Ok(())
 }
 
@@ -358,6 +417,56 @@ pub fn clear_auth_code(email: &str) -> Result<(), AppError> {
     }
 }
 
+/// 持久模式下备份口令在 keyring 中的账号名（与授权码分开存放）。
+const PW_ACCOUNT: &str = "backup-password";
+
+/// 保存备份口令到系统安全区（持久模式）。
+pub fn set_backup_password(pw: &str) -> Result<(), AppError> {
+    let entry = keyring::Entry::new(KEYRING_SERVICE, PW_ACCOUNT)
+        .map_err(|e| AppError::Internal(format!("keyring entry: {e}")))?;
+    entry
+        .set_password(pw)
+        .map_err(|e| AppError::Internal(format!("keyring set: {e}")))?;
+    Ok(())
+}
+
+/// 从系统安全区读取备份口令（持久模式）；无则 None。
+pub fn get_backup_password() -> Result<Option<String>, AppError> {
+    let entry = keyring::Entry::new(KEYRING_SERVICE, PW_ACCOUNT)
+        .map_err(|e| AppError::Internal(format!("keyring entry: {e}")))?;
+    match entry.get_password() {
+        Ok(v) if !v.is_empty() => Ok(Some(v)),
+        Ok(_) => Ok(None),
+        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(e) => Err(AppError::Internal(format!("keyring get: {e}"))),
+    }
+}
+
+/// 是否已在安全区保存备份口令。
+pub fn has_backup_password() -> bool {
+    matches!(get_backup_password(), Ok(Some(_)))
+}
+
+/// 清除安全区中的备份口令（切换到一次性模式时调用）。
+pub fn clear_backup_password() -> Result<(), AppError> {
+    let entry = keyring::Entry::new(KEYRING_SERVICE, PW_ACCOUNT)
+        .map_err(|e| AppError::Internal(format!("keyring entry: {e}")))?;
+    match entry.delete_password() {
+        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+        Err(e) => Err(AppError::Internal(format!("keyring del: {e}"))),
+    }
+}
+
+/// 解析本次操作应使用的口令：优先用传入值（一次性模式弹窗），
+/// 为空则回退读取安全区（持久模式）；都没有则报错引导设置。
+pub fn resolve_password(provided: &str) -> Result<String, AppError> {
+    if !provided.is_empty() {
+        return Ok(provided.to_string());
+    }
+    get_backup_password()?
+        .ok_or_else(|| AppError::Validation("尚未设置备份口令，请先在「安全与加密」中设置"))
+}
+
 // ---------------------------------------------------------------------------
 // 网络 I/O（IMAP / SMTP）——仅在 network_allowed 且用户填了授权码时执行
 // ---------------------------------------------------------------------------
@@ -374,85 +483,150 @@ fn require_net(cfg: &BackupConfig) -> Result<(), AppError> {
 
 fn imap_login(cfg: &BackupConfig, auth: &str) -> Result<ImapSession, AppError> {
     let tls = native_tls::TlsConnector::new()
-        .map_err(|e| AppError::Internal(format!("tls connector: {e}")))?;
+        .map_err(|e| AppError::NetworkMsg(format!("无法初始化安全连接(TLS)：{e}")))?;
     let client = imap::connect(
         (cfg.imap_host.as_str(), cfg.imap_port),
         cfg.imap_host.as_str(),
         &tls,
     )
-    .map_err(|e| AppError::Internal(format!("imap connect: {e}")))?;
-    client
-        .login(cfg.email.as_str(), auth)
-        .map_err(|(_e, _c)| AppError::Network)
+    .map_err(|e| {
+        AppError::NetworkMsg(format!(
+            "无法连接到 {}:{}，请检查网络/防火墙/代理以及 IMAP 服务器地址与端口（QQ 邮箱通常为 imap.qq.com:993）。原因：{e}",
+            cfg.imap_host, cfg.imap_port
+        ))
+    })?;
+    client.login(cfg.email.as_str(), auth).map_err(|(e, _c)| {
+        AppError::NetworkMsg(format!(
+            "认证失败：请确认邮箱地址正确，且使用 QQ 邮箱的 IMAP/SMTP「授权码」（不是登录密码），并已在设置中开启 IMAP 服务。原因：{e}"
+        ))
+    })
 }
 
 /// 确保专用文件夹存在（已存在则忽略），并 SELECT 之。
 fn ensure_folder(sess: &mut ImapSession, folder: &str) -> Result<(), AppError> {
-    let _ = sess.create(folder); // 已存在会报错，忽略；可用性由 select 验证
+    // 先尝试直接选择；不存在则创建后再选。文件夹名建议用 ASCII（如 PureNote），
+    // 中文邮箱名需 modified-UTF-7，部分服务器（含 QQ）会拒绝导致“文件夹不存在”。
+    if sess.select(folder).is_ok() {
+        return Ok(());
+    }
+    sess.create(folder).map_err(|e| {
+        AppError::NetworkMsg(format!(
+            "无法创建备份文件夹「{folder}」（建议使用英文/数字名，如 PureNote）：{e}"
+        ))
+    })?;
     sess.select(folder)
-        .map_err(|e| AppError::Internal(format!("imap select: {e}")))?;
+        .map_err(|e| AppError::NetworkMsg(format!("无法打开备份文件夹「{folder}」：{e}")))?;
     Ok(())
 }
 
-/// 上传整包：分片 → IMAP APPEND（失败且允许则 SMTP 兜底）→ 应用保留策略。
-pub fn transmit(cfg: &BackupConfig, auth: &str, bundle: &[u8]) -> Result<TransmitReport, AppError> {
-    require_net(cfg)?;
-    let snapshot_id = uuid::Uuid::new_v4().simple().to_string();
-    let sha = sha256_hex(bundle);
-    let len = bundle.len() as u64;
-    let shards = shard_bytes(bundle, cfg.max_shard_bytes);
+// ================= v2 对象寻址增量云备份 =================
+// 思路：把备份 ZIP 拆成「成员对象」，每个对象按内容 sha256 命名上传；已存在（本地索引命中）
+// 的对象跳过，只传新增/变更对象（媒体不变则不传），再传一份清单(manifest)引用这些对象。
+// 恢复时按清单取回全部对象、重建 ZIP，复用既有解密/导入逻辑。加密包媒体密文已改为确定性，
+// 故未变媒体跨备份稳定、可去重。
 
-    let mut used = "imap";
-    let appended;
-
-    // 1) IMAP APPEND 主路径
-    let imap_result = (|| -> Result<usize, AppError> {
-        let mut client = imap_login(cfg, auth)?;
-        ensure_folder(&mut client, &cfg.folder)?;
-        let mut n = 0;
-        for sh in &shards {
-            let subject =
-                make_subject(&cfg.prefix, &snapshot_id, sh.index, sh.total, &sha, len);
-            let raw = render_message(&cfg.email, &subject, &sh.data);
-            client
-                .append(&cfg.folder, &raw)
-                .map_err(|e| AppError::Internal(format!("imap append: {e}")))?;
-            n += 1;
-        }
-        let _ = client.logout();
-        Ok(n)
-    })();
-
-    match imap_result {
-        Ok(n) => {
-            appended = n;
-        }
-        Err(imap_err) => {
-            // 2) SMTP 兜底
-            if !(cfg.smtp_fallback || cfg.provider == "smtp") {
-                return Err(imap_err);
-            }
-            used = "smtp";
-            smtp_send_all(cfg, auth, &snapshot_id, &shards, &sha, len)?;
-            appended = shards.len();
-        }
-    }
-
-    // 3) 保留策略（仅 IMAP 通道可删；SMTP 兜底不在此删除，留待下次 IMAP 整理）
-    if used == "imap" {
-        if let Err(e) = apply_retention(cfg, auth) {
-            tracing::warn!("retention failed (non-fatal): {e}");
-        }
-    }
-
-    Ok(TransmitReport {
-        snapshot_id,
-        provider_used: used.to_string(),
-        parts: appended,
-        bytes: len,
-    })
+/// ZIP 成员（对象）：名称、内容 sha256、原始字节。
+pub struct BundleMember {
+    pub name: String,
+    pub hash: String,
+    pub bytes: Vec<u8>,
 }
 
+/// 清单里对某成员的引用。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MemberRef {
+    pub name: String,
+    pub hash: String,
+    pub size: u64,
+}
+
+/// 快照清单：引用哪些成员对象。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Manifest {
+    pub snapshot_id: String,
+    pub encrypted: bool,
+    pub members: Vec<MemberRef>,
+    pub bundle_len: u64,
+}
+
+/// 清单邮件主题：`<prefix> MANIFEST <snapshotId>`。
+pub fn manifest_subject(prefix: &str, snapshot_id: &str) -> String {
+    format!("{prefix} MANIFEST {snapshot_id}")
+}
+
+/// 解析清单主题，返回 snapshotId；非清单返回 None。
+pub fn parse_manifest_subject(prefix: &str, subject: &str) -> Option<String> {
+    let rest = subject.strip_prefix(prefix)?.strip_prefix(" MANIFEST ")?;
+    let sid = rest.trim();
+    if sid.is_empty() || sid.contains(' ') {
+        None
+    } else {
+        Some(sid.to_string())
+    }
+}
+
+/// 从 ZIP 字节枚举成员（名称、内容 sha256、原始字节）。
+pub fn enumerate_members(zip_bytes: &[u8]) -> Result<Vec<BundleMember>, AppError> {
+    use std::io::Read;
+    let mut cur = std::io::Cursor::new(zip_bytes);
+    let mut ar = zip::ZipArchive::new(&mut cur)
+        .map_err(|e| AppError::ValidationMsg(format!("打开备份包失败: {e}")))?;
+    let names: Vec<String> = ar.file_names().map(|s| s.to_string()).collect();
+    let mut out = Vec::new();
+    for name in names {
+        let mut f = ar
+            .by_name(&name)
+            .map_err(|e| AppError::Internal(format!("zip member {name}: {e}")))?;
+        let mut buf = Vec::new();
+        f.read_to_end(&mut buf)
+            .map_err(|e| AppError::Internal(format!("zip read: {e}")))?;
+        let hash = sha256_hex(&buf);
+        out.push(BundleMember {
+            name,
+            hash,
+            bytes: buf,
+        });
+    }
+    Ok(out)
+}
+
+/// 由成员重建 ZIP 字节（Stored；恢复端按名读取）。
+pub fn rebuild_zip(members: &[(String, Vec<u8>)]) -> Result<Vec<u8>, AppError> {
+    use std::io::{Cursor, Write};
+    use zip::write::SimpleFileOptions;
+    use zip::{CompressionMethod, ZipWriter};
+    let mut buf = Cursor::new(Vec::new());
+    {
+        let mut zw = ZipWriter::new(&mut buf);
+        let opt = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+        for (name, bytes) in members {
+            zw.start_file(name.as_str(), opt)
+                .map_err(|e| AppError::Internal(format!("zip start: {e}")))?;
+            zw.write_all(bytes)
+                .map_err(|e| AppError::Internal(format!("zip write: {e}")))?;
+        }
+        zw.finish()
+            .map_err(|e| AppError::Internal(format!("zip finish: {e}")))?;
+    }
+    Ok(buf.into_inner())
+}
+
+/// 计划上传：返回 hash 不在 `known` 集合中的成员索引。
+pub fn plan_upload(
+    members: &[BundleMember],
+    known: &std::collections::HashSet<String>,
+) -> Vec<usize> {
+    members
+        .iter()
+        .enumerate()
+        .filter(|(_, m)| !known.contains(&m.hash))
+        .map(|(i, _)| i)
+        .collect()
+}
+
+/// 上传回执。
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TransmitReport {
@@ -460,106 +634,92 @@ pub struct TransmitReport {
     pub provider_used: String,
     pub parts: usize,
     pub bytes: u64,
+    pub uploaded: usize,
+    pub skipped: usize,
 }
 
-/// SMTP 兜底：把每个分片作为 base64 附件邮件发到自有邮箱（subject 携带元数据）。
-fn smtp_send_all(
+/// 增量上传：枚举成员 → 只上传未存在的对象 → 上传清单 → 保留策略。
+/// `known`＝本地已上传对象 hash 集合；返回回执 + 本次新增 hash（供上层持久化索引）。
+pub fn upload_incremental(
     cfg: &BackupConfig,
     auth: &str,
-    snapshot_id: &str,
-    shards: &[Shard],
-    sha: &str,
-    len: u64,
-) -> Result<(), AppError> {
-    use lettre::message::{header, Mailbox, SinglePart};
-    use lettre::transport::smtp::authentication::Credentials;
-    use lettre::{Message, SmtpTransport, Transport};
-
-    let from: Mailbox = cfg
-        .email
-        .parse()
-        .map_err(|_| AppError::Validation("邮箱地址格式无效"))?;
-    let ct: header::ContentType = "application/octet-stream".parse().unwrap();
-    let creds = Credentials::new(cfg.email.clone(), auth.to_string());
-    let builder = if cfg.smtp_port == 465 {
-        SmtpTransport::relay(&cfg.smtp_host)
-    } else {
-        SmtpTransport::starttls_relay(&cfg.smtp_host)
-    }
-    .map_err(|e| AppError::Internal(format!("smtp relay: {e}")))?;
-    let client = builder.credentials(creds).port(cfg.smtp_port).build();
-
-    for sh in shards {
-        let subject = make_subject(&cfg.prefix, snapshot_id, sh.index, sh.total, sha, len);
-        let b64 = B64.encode(&sh.data);
-        let email = Message::builder()
-            .from(from.clone())
-            .to(from.clone())
-            .subject(subject)
-            .singlepart(
-                SinglePart::builder()
-                    .header(ct.clone())
-                    .header(header::ContentTransferEncoding::Base64)
-                    .body(b64),
-            )
-            .map_err(|e| AppError::Internal(format!("smtp build: {e}")))?;
-        client.send(&email).map_err(|_| AppError::Network)?;
-    }
-    Ok(())
-}
-
-/// 列出远端快照（按日期新→旧）。
-pub fn list_remote(cfg: &BackupConfig, auth: &str) -> Result<Vec<RemoteSnapshot>, AppError> {
+    bundle: &[u8],
+    known: &std::collections::HashSet<String>,
+    mut on_progress: impl FnMut(usize, usize),
+) -> Result<(TransmitReport, Vec<String>), AppError> {
     require_net(cfg)?;
-    let mut client = imap_login(cfg, auth)?;
-    if client.select(&cfg.folder).is_err() {
-        let _ = client.logout();
-        return Ok(Vec::new());
-    }
-    let uids = client
-        .uid_search("ALL")
-        .map_err(|e| AppError::Internal(format!("imap search: {e}")))?;
-    let mut by_snapshot: std::collections::HashMap<String, (usize, usize, u64, i64)> =
-        std::collections::HashMap::new();
-    if !uids.is_empty() {
-        let set = uids.iter().fold(String::new(), |acc, u| {
-            if acc.is_empty() {
-                u.to_string()
-            } else {
-                format!("{acc},{u}")
-            }
-        });
-        let fetches = client
-            .uid_fetch(set.as_str(), "BODY.PEEK[HEADER.FIELDS (SUBJECT)] INTERNALDATE")
-            .map_err(|e| AppError::Internal(format!("imap fetch: {e}")))?;
-        for f in fetches.iter() {
-            let date_ms = f.internal_date().map(|d| d.timestamp_millis()).unwrap_or(0);
-            let raw = f.header().unwrap_or(&[]).to_vec();
-            if let Some((subject, _)) = decode_message(&raw_with_stub(&raw)) {
-                if let Some(meta) = parse_subject(&cfg.prefix, &subject) {
-                    let e = by_snapshot
-                        .entry(meta.snapshot_id.clone())
-                        .or_insert((0, meta.total, meta.bundle_len, date_ms));
-                    e.0 += 1;
-                    e.3 = e.3.max(date_ms);
-                }
-            }
-        }
-    }
-    let _ = client.logout();
-    let mut out: Vec<RemoteSnapshot> = by_snapshot
-        .into_iter()
-        .map(|(snapshot_id, (have, total, bundle_len, date_ms))| RemoteSnapshot {
-            snapshot_id,
-            total,
-            have,
-            complete: have >= total,
-            bundle_len,
-            date_ms,
+    // v2 增量依赖 IMAP 的 APPEND/SEARCH/FETCH（SMTP 无法检索/取回对象），统一走 IMAP 通道。
+    let members = enumerate_members(bundle)?;
+    let snapshot_id = uuid::Uuid::new_v4().simple().to_string();
+    let encrypted = members.iter().any(|m| m.name == "header.json");
+    let total_size: u64 = members.iter().map(|m| m.bytes.len() as u64).sum();
+    let refs: Vec<MemberRef> = members
+        .iter()
+        .map(|m| MemberRef {
+            name: m.name.clone(),
+            hash: m.hash.clone(),
+            size: m.bytes.len() as u64,
         })
         .collect();
-    out.sort_by(|a, b| b.date_ms.cmp(&a.date_ms));
-    Ok(out)
+    let manifest = Manifest {
+        snapshot_id: snapshot_id.clone(),
+        encrypted,
+        members: refs,
+        bundle_len: total_size,
+    };
+
+    let to_upload = plan_upload(&members, known);
+    let total_units = to_upload.len() + 1; // +1 清单
+    let mut done = 0usize;
+    let mut parts = 0usize;
+    let mut new_hashes: Vec<String> = Vec::new();
+
+    let mut client = imap_login(cfg, auth)?;
+    ensure_folder(&mut client, &cfg.folder)?;
+    for &idx in &to_upload {
+        let m = &members[idx];
+        let mlen = m.bytes.len() as u64;
+        for sh in shard_bytes(&m.bytes, cfg.max_shard_bytes) {
+            let subject = make_subject(&cfg.prefix, &m.hash, sh.index, sh.total, &m.hash, mlen);
+            let raw = render_message(&cfg.email, &subject, &sh.data);
+            client
+                .append(&cfg.folder, &raw)
+                .map_err(|e| AppError::NetworkMsg(format!("imap append: {e}")))?;
+            parts += 1;
+        }
+        new_hashes.push(m.hash.clone());
+        done += 1;
+        on_progress(done, total_units);
+    }
+    let mj = serde_json::to_vec(&manifest)
+        .map_err(|e| AppError::Internal(format!("manifest enc: {e}")))?;
+    let mraw = render_message(
+        &cfg.email,
+        &manifest_subject(&cfg.prefix, &snapshot_id),
+        &mj,
+    );
+    client
+        .append(&cfg.folder, &mraw)
+        .map_err(|e| AppError::NetworkMsg(format!("imap append manifest: {e}")))?;
+    done += 1;
+    on_progress(done, total_units);
+    let _ = client.logout();
+
+    if let Err(e) = apply_retention(cfg, auth) {
+        tracing::warn!("retention failed (non-fatal): {e}");
+    }
+
+    Ok((
+        TransmitReport {
+            snapshot_id,
+            provider_used: "imap".to_string(),
+            parts,
+            bytes: total_size,
+            uploaded: to_upload.len(),
+            skipped: members.len() - to_upload.len(),
+        },
+        new_hashes,
+    ))
 }
 
 /// header-only 抓取里没有 base64 正文；构造一个「仅 Subject」可被 decode_message 解析的伪消息。
@@ -569,80 +729,294 @@ fn raw_with_stub(header_bytes: &[u8]) -> Vec<u8> {
     v
 }
 
-/// 下载并重组指定快照，返回 `.sujianx` 字节。
-pub fn fetch_bundle(cfg: &BackupConfig, auth: &str, snapshot_id: &str) -> Result<Vec<u8>, AppError> {
+/// 列出远端快照（读清单 + 判定对象完整性），按日期新→旧。
+pub fn list_remote(cfg: &BackupConfig, auth: &str) -> Result<Vec<RemoteSnapshot>, AppError> {
+    require_net(cfg)?;
+    let mut client = imap_login(cfg, auth)?;
+    if client.select(&cfg.folder).is_err() {
+        let _ = client.logout();
+        return Ok(Vec::new());
+    }
+    let uids: Vec<u32> = client
+        .uid_search("ALL")
+        .map_err(|e| AppError::NetworkMsg(format!("imap search: {e}")))?
+        .into_iter()
+        .collect();
+    let mut manifests: Vec<(String, i64)> = Vec::new();
+    let mut present: std::collections::HashSet<String> = std::collections::HashSet::new();
+    // 逐个 UID 抓 header（QQ 对逗号 UID 列表敏感）。
+    for uid in uids {
+        let fetches = client
+            .uid_fetch(
+                uid.to_string().as_str(),
+                "(BODY.PEEK[HEADER.FIELDS (SUBJECT)] INTERNALDATE)",
+            )
+            .map_err(|e| AppError::NetworkMsg(format!("imap fetch: {e}")))?;
+        for f in fetches.iter() {
+            let date_ms = f.internal_date().map(|d| d.timestamp_millis()).unwrap_or(0);
+            let raw = f.header().unwrap_or(&[]).to_vec();
+            if let Some((subject, _)) = decode_message(&raw_with_stub(&raw)) {
+                if let Some(sid) = parse_manifest_subject(&cfg.prefix, &subject) {
+                    manifests.push((sid, date_ms));
+                } else if let Some(meta) = parse_subject(&cfg.prefix, &subject) {
+                    present.insert(meta.snapshot_id.clone());
+                }
+            }
+        }
+    }
+    let mut out: Vec<RemoteSnapshot> = Vec::new();
+    for (sid, date_ms) in manifests {
+        let q = format!("SUBJECT \"{}\"", manifest_subject(&cfg.prefix, &sid));
+        let mu: Vec<u32> = client
+            .uid_search(&q)
+            .map_err(|e| AppError::NetworkMsg(format!("imap search: {e}")))?
+            .into_iter()
+            .collect();
+        let mut man: Option<Manifest> = None;
+        for uid in mu {
+            let fetches = client
+                .uid_fetch(uid.to_string().as_str(), "(BODY.PEEK[])")
+                .map_err(|e| AppError::NetworkMsg(format!("imap fetch: {e}")))?;
+            for f in fetches.iter() {
+                if let Some((subject, data)) = decode_message(f.body().unwrap_or(&[])) {
+                    if parse_manifest_subject(&cfg.prefix, &subject).as_deref()
+                        == Some(sid.as_str())
+                    {
+                        if let Ok(m) = serde_json::from_slice::<Manifest>(&data) {
+                            man = Some(m);
+                            break;
+                        }
+                    }
+                }
+            }
+            if man.is_some() {
+                break;
+            }
+        }
+        if let Some(m) = man {
+            let total = m.members.len();
+            let have = m
+                .members
+                .iter()
+                .filter(|r| present.contains(&r.hash))
+                .count();
+            out.push(RemoteSnapshot {
+                snapshot_id: sid,
+                total,
+                have,
+                complete: total > 0 && have >= total,
+                bundle_len: m.bundle_len,
+                date_ms,
+            });
+        }
+    }
+    let _ = client.logout();
+    out.sort_by(|a, b| b.date_ms.cmp(&a.date_ms));
+    Ok(out)
+}
+
+/// 下载指定快照：读清单 → 取回全部对象 → 重建 ZIP 字节。
+pub fn fetch_bundle(
+    cfg: &BackupConfig,
+    auth: &str,
+    snapshot_id: &str,
+) -> Result<Vec<u8>, AppError> {
     require_net(cfg)?;
     let mut client = imap_login(cfg, auth)?;
     client
         .select(&cfg.folder)
-        .map_err(|e| AppError::Internal(format!("imap select: {e}")))?;
-    let query = format!("TEXT \"{snapshot_id}\"");
-    let uids = client
-        .uid_search(&query)
-        .map_err(|e| AppError::Internal(format!("imap search: {e}")))?;
-    let mut parts: Vec<Part> = Vec::new();
-    if !uids.is_empty() {
-        let set = uids.iter().fold(String::new(), |acc, u| {
-            if acc.is_empty() {
-                u.to_string()
-            } else {
-                format!("{acc},{u}")
-            }
-        });
+        .map_err(|e| AppError::NetworkMsg(format!("imap select: {e}")))?;
+    let q = format!("SUBJECT \"{}\"", manifest_subject(&cfg.prefix, snapshot_id));
+    let mu: Vec<u32> = client
+        .uid_search(&q)
+        .map_err(|e| AppError::NetworkMsg(format!("imap search: {e}")))?
+        .into_iter()
+        .collect();
+    let mut manifest: Option<Manifest> = None;
+    for uid in mu {
         let fetches = client
-            .uid_fetch(set.as_str(), "BODY.PEEK[]")
-            .map_err(|e| AppError::Internal(format!("imap fetch: {e}")))?;
+            .uid_fetch(uid.to_string().as_str(), "(BODY.PEEK[])")
+            .map_err(|e| AppError::NetworkMsg(format!("imap fetch: {e}")))?;
         for f in fetches.iter() {
-            let raw = f.body().unwrap_or(&[]).to_vec();
-            if let Some((subject, data)) = decode_message(&raw) {
-                if let Some(meta) = parse_subject(&cfg.prefix, &subject) {
-                    if meta.snapshot_id == snapshot_id {
-                        parts.push(Part { meta, data });
+            if let Some((subject, data)) = decode_message(f.body().unwrap_or(&[])) {
+                if parse_manifest_subject(&cfg.prefix, &subject).as_deref() == Some(snapshot_id) {
+                    if let Ok(m) = serde_json::from_slice::<Manifest>(&data) {
+                        manifest = Some(m);
+                        break;
+                    }
+                }
+            }
+        }
+        if manifest.is_some() {
+            break;
+        }
+    }
+    let manifest = manifest.ok_or(AppError::NotFound {
+        what: "cloud manifest",
+    })?;
+    let mut members: Vec<(String, Vec<u8>)> = Vec::new();
+    for r in &manifest.members {
+        let oq = format!("SUBJECT \"{} {}\"", cfg.prefix, r.hash);
+        let ou: Vec<u32> = client
+            .uid_search(&oq)
+            .map_err(|e| AppError::NetworkMsg(format!("imap search: {e}")))?
+            .into_iter()
+            .collect();
+        let mut parts: Vec<Part> = Vec::new();
+        for uid in ou {
+            let fetches = client
+                .uid_fetch(uid.to_string().as_str(), "(BODY.PEEK[])")
+                .map_err(|e| AppError::NetworkMsg(format!("imap fetch: {e}")))?;
+            for f in fetches.iter() {
+                if let Some((subject, data)) = decode_message(f.body().unwrap_or(&[])) {
+                    if let Some(meta) = parse_subject(&cfg.prefix, &subject) {
+                        if meta.snapshot_id == r.hash {
+                            parts.push(Part { meta, data });
+                        }
+                    }
+                }
+            }
+        }
+        let bytes = reassemble(&parts)
+            .map_err(|e| AppError::ValidationMsg(format!("对象 {} 取回不完整：{e:?}", r.hash)))?;
+        members.push((r.name.clone(), bytes));
+    }
+    let _ = client.logout();
+    rebuild_zip(&members)
+}
+
+/// 删除指定快照的清单，并回收不再被引用的孤儿对象。返回删除的邮件数。
+pub fn delete_remote(cfg: &BackupConfig, auth: &str, snapshot_id: &str) -> Result<usize, AppError> {
+    require_net(cfg)?;
+    let mut client = imap_login(cfg, auth)?;
+    if client.select(&cfg.folder).is_err() {
+        let _ = client.logout();
+        return Ok(0);
+    }
+    let q = format!("SUBJECT \"{}\"", manifest_subject(&cfg.prefix, snapshot_id));
+    let uids: Vec<u32> = client
+        .uid_search(&q)
+        .map_err(|e| AppError::NetworkMsg(format!("imap search: {e}")))?
+        .into_iter()
+        .collect();
+    let n = uids.len();
+    for uid in uids {
+        let _ = client.uid_store(uid.to_string(), "+FLAGS (\\Deleted)");
+    }
+    if n > 0 {
+        let _ = client.expunge();
+    }
+    let _ = client.logout();
+    let mut gc = 0usize;
+    if let Err(e) = gc_orphan_objects(cfg, auth) {
+        tracing::warn!("gc failed (non-fatal): {e}");
+    } else {
+        gc = 0;
+    }
+    Ok(n + gc)
+}
+
+/// 回收孤儿对象：删除不被任何清单引用的对象邮件。
+fn gc_orphan_objects(cfg: &BackupConfig, auth: &str) -> Result<usize, AppError> {
+    let mut client = imap_login(cfg, auth)?;
+    if client.select(&cfg.folder).is_err() {
+        let _ = client.logout();
+        return Ok(0);
+    }
+    let uids: Vec<u32> = client
+        .uid_search("ALL")
+        .map_err(|e| AppError::NetworkMsg(format!("imap search: {e}")))?
+        .into_iter()
+        .collect();
+    let mut obj_uids: Vec<(u32, String)> = Vec::new();
+    let mut man_uids: Vec<u32> = Vec::new();
+    for uid in uids {
+        let fetches = client
+            .uid_fetch(
+                uid.to_string().as_str(),
+                "(BODY.PEEK[HEADER.FIELDS (SUBJECT)])",
+            )
+            .map_err(|e| AppError::NetworkMsg(format!("imap fetch: {e}")))?;
+        for f in fetches.iter() {
+            let raw = f.header().unwrap_or(&[]).to_vec();
+            if let Some((subject, _)) = decode_message(&raw_with_stub(&raw)) {
+                if parse_manifest_subject(&cfg.prefix, &subject).is_some() {
+                    man_uids.push(uid);
+                } else if let Some(meta) = parse_subject(&cfg.prefix, &subject) {
+                    obj_uids.push((uid, meta.snapshot_id));
+                }
+            }
+        }
+    }
+    let mut referenced: std::collections::HashSet<String> = std::collections::HashSet::new();
+    for uid in man_uids {
+        let fetches = client
+            .uid_fetch(uid.to_string().as_str(), "(BODY.PEEK[])")
+            .map_err(|e| AppError::NetworkMsg(format!("imap fetch: {e}")))?;
+        for f in fetches.iter() {
+            if let Some((_, data)) = decode_message(f.body().unwrap_or(&[])) {
+                if let Ok(m) = serde_json::from_slice::<Manifest>(&data) {
+                    for r in &m.members {
+                        referenced.insert(r.hash.clone());
                     }
                 }
             }
         }
     }
-    let _ = client.logout();
-    reassemble(&parts)
-}
-
-/// 删除指定快照的所有邮件（\Deleted + EXPUNGE）。
-pub fn delete_remote(cfg: &BackupConfig, auth: &str, snapshot_id: &str) -> Result<usize, AppError> {
-    require_net(cfg)?;
-    let mut client = imap_login(cfg, auth)?;
-    client
-        .select(&cfg.folder)
-        .map_err(|e| AppError::Internal(format!("imap select: {e}")))?;
-    let query = format!("TEXT \"{snapshot_id}\"");
-    let uids = client
-        .uid_search(&query)
-        .map_err(|e| AppError::Internal(format!("imap search: {e}")))?;
-    let n = uids.len();
-    if n > 0 {
-        let set = uids.iter().fold(String::new(), |acc, u| {
-            if acc.is_empty() {
-                u.to_string()
-            } else {
-                format!("{acc},{u}")
-            }
-        });
-        let _ = client.uid_store(set, "+FLAGS (\\Deleted)");
+    let mut deleted = 0usize;
+    for (uid, hash) in obj_uids {
+        if !referenced.contains(&hash) {
+            let _ = client.uid_store(uid.to_string(), "+FLAGS (\\Deleted)");
+            deleted += 1;
+        }
+    }
+    if deleted > 0 {
         let _ = client.expunge();
     }
     let _ = client.logout();
-    Ok(n)
+    Ok(deleted)
 }
 
-/// 应用保留策略：删除超出 keep_snapshots 的旧快照。
+/// 应用保留策略：删除超出 keep_snapshots 的旧快照（含 GC）。
 pub fn apply_retention(cfg: &BackupConfig, auth: &str) -> Result<usize, AppError> {
+    prune_remote(cfg, auth, cfg.keep_snapshots)
+}
+
+/// 清理旧快照：只保留最新 `keep` 份，删除其余（含 GC）。返回删除的邮件数。
+pub fn prune_remote(cfg: &BackupConfig, auth: &str, keep: usize) -> Result<usize, AppError> {
+    require_net(cfg)?;
     let snaps = list_remote(cfg, auth)?;
-    let to_del = select_to_delete(&snaps, cfg.keep_snapshots);
+    let to_del = select_to_delete(&snaps, keep);
     let mut removed = 0;
     for id in to_del {
         removed += delete_remote(cfg, auth, &id).unwrap_or(0);
     }
     Ok(removed)
+}
+
+/// 彻底清理：删除本文件夹内所有本应用备份邮件（清单 + 对象），返回删除数。
+pub fn prune_all_remote(cfg: &BackupConfig, auth: &str) -> Result<usize, AppError> {
+    require_net(cfg)?;
+    let mut client = imap_login(cfg, auth)?;
+    if client.select(&cfg.folder).is_err() {
+        let _ = client.logout();
+        return Ok(0);
+    }
+    let query = format!("SUBJECT \"{}\"", cfg.prefix);
+    let uids: Vec<u32> = client
+        .uid_search(&query)
+        .map_err(|e| AppError::NetworkMsg(format!("imap search: {e}")))?
+        .into_iter()
+        .collect();
+    let n = uids.len();
+    for uid in uids {
+        let _ = client.uid_store(uid.to_string(), "+FLAGS (\\Deleted)");
+    }
+    if n > 0 {
+        let _ = client.expunge();
+    }
+    let _ = client.logout();
+    Ok(n)
 }
 
 /// 连接自检：登录 + 打开/创建文件夹。
@@ -682,9 +1056,9 @@ mod tests {
 
     #[test]
     fn transmit_short_circuits_when_disabled_never_networks() {
-        // 关闭状态：transmit 必须在任何网络前返回 Offline。
+        // 关闭状态：upload_incremental 必须在任何网络前返回 Offline。
         let c = BackupConfig::default();
-        let err = transmit(&c, "x", b"data").unwrap_err();
+        let err = upload_incremental(&c, "x", b"data", &Default::default(), |_, _| {}).unwrap_err();
         assert!(matches!(err, AppError::Offline));
     }
 
@@ -727,7 +1101,14 @@ mod tests {
     #[test]
     fn message_render_decode_roundtrip() {
         let data = vec![7u8; 5000];
-        let subj = make_subject("purenote", "snap", 1, 1, &sha256_hex(&data), data.len() as u64);
+        let subj = make_subject(
+            "purenote",
+            "snap",
+            1,
+            1,
+            &sha256_hex(&data),
+            data.len() as u64,
+        );
         let raw = render_message("me@qq.com", &subj, &data);
         let (got_subject, got_body) = decode_message(&raw).unwrap();
         assert_eq!(got_subject, subj);
@@ -768,9 +1149,30 @@ mod tests {
     #[test]
     fn retention_keeps_newest() {
         let snaps = vec![
-            RemoteSnapshot { snapshot_id: "new".into(), total: 1, have: 1, complete: true, bundle_len: 1, date_ms: 300 },
-            RemoteSnapshot { snapshot_id: "mid".into(), total: 1, have: 1, complete: true, bundle_len: 1, date_ms: 200 },
-            RemoteSnapshot { snapshot_id: "old".into(), total: 1, have: 1, complete: true, bundle_len: 1, date_ms: 100 },
+            RemoteSnapshot {
+                snapshot_id: "new".into(),
+                total: 1,
+                have: 1,
+                complete: true,
+                bundle_len: 1,
+                date_ms: 300,
+            },
+            RemoteSnapshot {
+                snapshot_id: "mid".into(),
+                total: 1,
+                have: 1,
+                complete: true,
+                bundle_len: 1,
+                date_ms: 200,
+            },
+            RemoteSnapshot {
+                snapshot_id: "old".into(),
+                total: 1,
+                have: 1,
+                complete: true,
+                bundle_len: 1,
+                date_ms: 100,
+            },
         ];
         let del = select_to_delete(&snaps, 2);
         assert_eq!(del, vec!["old".to_string()]);
@@ -787,5 +1189,67 @@ mod tests {
             ..Default::default()
         };
         assert!(c.validate().is_err());
+    }
+
+    #[test]
+    fn manifest_subject_roundtrip_and_not_object() {
+        let s = manifest_subject("purenote", "abc123");
+        assert_eq!(
+            parse_manifest_subject("purenote", &s).as_deref(),
+            Some("abc123")
+        );
+        // 清单主题不应被对象解析器当成对象分片
+        assert!(parse_subject("purenote", &s).is_none());
+        // 对象主题不应被清单解析器识别
+        let obj = make_subject("purenote", &"a".repeat(64), 1, 1, &"a".repeat(64), 10);
+        assert!(parse_manifest_subject("purenote", &obj).is_none());
+    }
+
+    #[test]
+    fn enumerate_and_rebuild_zip_roundtrip() {
+        use std::io::Write;
+        use zip::write::SimpleFileOptions;
+        use zip::ZipWriter;
+        let mut buf = std::io::Cursor::new(Vec::new());
+        {
+            let mut zw = ZipWriter::new(&mut buf);
+            let opt = SimpleFileOptions::default();
+            zw.start_file("header.json", opt).unwrap();
+            zw.write_all(b"{\"format\":\"purenote.sujianx\"}").unwrap();
+            zw.start_file("objects/data.json", opt).unwrap();
+            zw.write_all(b"data-bytes").unwrap();
+            zw.start_file("objects/img1", opt).unwrap();
+            zw.write_all(b"media-1").unwrap();
+            zw.finish().unwrap();
+        }
+        let zip = buf.into_inner();
+        let members = enumerate_members(&zip).unwrap();
+        assert_eq!(members.len(), 3);
+        let rebuilt = rebuild_zip(
+            &members
+                .iter()
+                .map(|m| (m.name.clone(), m.bytes.clone()))
+                .collect::<Vec<_>>(),
+        )
+        .unwrap();
+        let members2 = enumerate_members(&rebuilt).unwrap();
+        assert_eq!(members2.len(), 3);
+        let m1 = members2.iter().find(|m| m.name == "objects/img1").unwrap();
+        assert_eq!(m1.bytes, b"media-1");
+        assert_eq!(m1.hash, sha256_hex(b"media-1"));
+    }
+
+    #[test]
+    fn plan_upload_skips_known_hashes() {
+        let mk = |name: &str, bytes: &[u8]| BundleMember {
+            name: name.into(),
+            hash: sha256_hex(bytes),
+            bytes: bytes.to_vec(),
+        };
+        let members = vec![mk("a", b"1"), mk("b", b"2"), mk("c", b"3")];
+        let known: std::collections::HashSet<String> =
+            [sha256_hex(b"1"), sha256_hex(b"3")].into_iter().collect();
+        let to_upload = plan_upload(&members, &known);
+        assert_eq!(to_upload, vec![1]); // 仅 b 需上传
     }
 }

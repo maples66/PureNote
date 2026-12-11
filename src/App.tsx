@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AppShell, LockScreen, ToastProvider } from "./components";
+import Icon from "./components/Icon";
 import type { ViewId } from "./components";
 import {
   CalendarPage,
@@ -78,6 +79,13 @@ export default function App() {
     setRoute(r);
   }, []);
 
+  // 设置以独占窗口呈现：记住进入设置前的界面，供“返回”回到原处。
+  const lastNonSettings = useRef<ViewId>("write");
+  useEffect(() => {
+    if (view !== "settings") lastNonSettings.current = view;
+  }, [view]);
+  const backFromSettings = useCallback(() => navigate(lastNonSettings.current), [navigate]);
+
   const pageProps: PageProps = { onNavigate: navigate, themeMode, onThemeMode, route };
 
   const renderPage = () => {
@@ -104,6 +112,20 @@ export default function App() {
     <ToastProvider>
       {locked ? (
         <LockScreen onUnlocked={() => setLocked(false)} />
+      ) : view === "settings" ? (
+        <div className="sj-settings-full">
+          <header className="sj-settings-full__bar">
+            <button type="button" className="sj-settings-full__back" onClick={backFromSettings}>
+              <Icon name="chevron-left" size={18} />
+              <span>返回</span>
+            </button>
+            <strong>设置</strong>
+            <span className="sj-settings-full__spacer" />
+          </header>
+          <div className="sj-settings-full__body">
+            <SettingsPage {...pageProps} />
+          </div>
+        </div>
       ) : (
         <AppShell
           activeView={view}

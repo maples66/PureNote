@@ -572,3 +572,193 @@
   display: inline-flex;
   gap: 8px;
 }
+
+/* 云备份进度条 */
+.sj-cloud-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 4px 0 10px;
+}
+.sj-cloud-progress-label {
+  font-size: 13px;
+  color: var(--sj-ink-2);
+}
+.sj-cloud-progress-track {
+  position: relative;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--sj-line);
+  overflow: hidden;
+}
+.sj-cloud-progress-fill {
+  height: 100%;
+  width: 0;
+  border-radius: 999px;
+  background: var(--sj-accent, #4f7cff);
+  transition: width 0.2s ease;
+}
+.sj-cloud-progress-fill.is-indeterminate {
+  width: 40%;
+  animation: sj-cloud-indeterminate 1.1s ease-in-out infinite;
+}
+@keyframes sj-cloud-indeterminate {
+  0% {
+    margin-left: 0;
+  }
+  50% {
+    margin-left: 60%;
+  }
+  100% {
+    margin-left: 0;
+  }
+}
+
+/* 备份与云存储：分区卡片 */
+.sj-bk-block {
+  margin: 16px 0;
+  padding: 4px 0 8px;
+  border-top: 1px solid var(--sj-line);
+}
+.sj-bk-head {
+  font-weight: 600;
+  font-size: 15px;
+  margin: 12px 0 6px;
+}
+/* 分段控件（口令模式） */
+.sj-seg {
+  display: inline-flex;
+  border: 1px solid var(--sj-line);
+  border-radius: 999px;
+  overflow: hidden;
+}
+.sj-seg__btn {
+  border: 0;
+  background: transparent;
+  color: var(--sj-ink-2);
+  padding: 6px 14px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.sj-seg__btn.is-active {
+  background: var(--sj-accent, #4f7cff);
+  color: #fff;
+}
+/* ? 提示徽标 */
+.sj-tip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--sj-line);
+  color: var(--sj-ink-2);
+  font-size: 12px;
+  cursor: help;
+  user-select: none;
+}
+.sj-ok {
+  color: var(--sj-ok, #2e9e5b);
+  font-size: 13px;
+}
+.sj-warn {
+  color: var(--sj-warn, #b8860b);
+  font-size: 13px;
+  margin: 4px 0;
+}
+.sj-danger {
+  color: var(--sj-danger, #c0392b);
+  font-size: 13px;
+  margin: 8px 0 0;
+}
+/* 高级配置折叠 */
+.sj-adv {
+  margin: 10px 0;
+  border: 1px solid var(--sj-line);
+  border-radius: 10px;
+  padding: 0 12px;
+}
+.sj-adv > summary {
+  cursor: pointer;
+  padding: 10px 0;
+  font-size: 14px;
+  color: var(--sj-ink-2);
+  list-style: none;
+}
+.sj-adv > summary::-webkit-details-marker {
+  display: none;
+}
+.sj-adv__body {
+  padding-bottom: 8px;
+}
+/* 快照表格 */
+.sj-snap-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 6px 0 4px;
+  font-size: 13px;
+}
+.sj-snap-table th,
+.sj-snap-table td {
+  text-align: left;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--sj-line);
+  vertical-align: middle;
+}
+.sj-snap-table th {
+  color: var(--sj-ink-2);
+  font-weight: 600;
+}
+.sj-pw-field {
+  margin-bottom: 10px;
+}
+
+/* 设置以独占窗口呈现（进入设置后铺满窗口，顶部返回按钮） */
+.sj-settings-full {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+  background: var(--sj-canvas);
+  overflow: hidden;
+}
+.sj-settings-full__bar {
+  flex: 0 0 auto;
+  height: 56px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 20px;
+  border-bottom: var(--sj-border);
+  background: var(--sj-surface);
+  color: var(--sj-ink);
+}
+.sj-settings-full__back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  background: transparent;
+  color: var(--sj-ink-2);
+  cursor: pointer;
+  padding: 6px 10px;
+  border-radius: var(--sj-radius-control);
+  font-size: 14px;
+}
+.sj-settings-full__back:hover {
+  background: var(--sj-surface-2);
+  color: var(--sj-ink);
+}
+.sj-settings-full__spacer {
+  flex: 1;
+}
+.sj-settings-full__body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+.sj-settings-full__body .sj-page {
+  max-width: 920px;
+  padding: 28px 0 64px;
+}

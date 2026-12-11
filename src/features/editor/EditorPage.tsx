@@ -33,6 +33,10 @@ const WEEK = ["日", "一", "二", "三", "四", "五", "六"];
 const PHRASES = ["把日子写成自己的诗", "慢慢写，比较快", "日常即永恒", "留一点空白给明天"];
 const COLORS = ["#b3683c", "#2f7d5b", "#2b6cb0", "#b7791f", "#6f685c"];
 
+// 会话内缓存写日记的日期/分类：切到其它界面再切回时保留上次状态（外部导航会覆盖并更新）。
+let lastDate: string | null = null;
+let lastCategoryKey: string | null = null;
+
 const pad = (n: number) => String(n).padStart(2, "0");
 const isoOf = (dt: Date) => `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}`;
 const parseIso = (s: string) => {
@@ -45,10 +49,11 @@ export default function EditorPage(props: PageProps) {
   const toast = useToast();
   const settings = useSettings();
   const categories = useCategories();
-  const [date, setDate] = useState(props.route?.date ?? isoOf(new Date()));
-  const [category, setCategory] = useState<CategoryDef>(
-    categories.find((c) => c.key === props.route?.category) ?? categories[1] ?? categories[0]!,
-  );
+  const [date, setDate] = useState(props.route?.date ?? lastDate ?? isoOf(new Date()));
+  const [category, setCategory] = useState<CategoryDef>(() => {
+    const want = props.route?.category ?? lastCategoryKey;
+    return categories.find((c) => c.key === want) ?? categories[1] ?? categories[0]!;
+  });
   const [phraseIdx, setPhraseIdx] = useState(0);
   const [counts, setCounts] = useState<Record<string, number>>({});
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -76,6 +81,12 @@ export default function EditorPage(props: PageProps) {
   const weekday = lunar?.weekday || `周${WEEK[d.getDay()] ?? ""}`;
   const lunarLine = lunar ? `农历 ${lunar.lunar} · ${weekday}` : weekday;
   const showEpigraph = settings.epigraph;
+
+  // 记住写日记界面状态，供切走再切回时恢复。
+  useEffect(() => {
+    lastDate = isoDate;
+    lastCategoryKey = category.key;
+  }, [isoDate, category.key]);
 
   // 外部导航（时间轴/搜索/日历/侧栏分类）指定日期或分类时同步。
   useEffect(() => {
@@ -256,17 +267,15 @@ export default function EditorPage(props: PageProps) {
 
   return (
     <section className="sj-page sj-page--editor">
-      {showEpigraph &&
-        !removed &&
-        (snap ? snap.empty && !(snap.title ?? "").trim() : true) && (
-          <p
-            className="sj-ed-epigraph"
-            title="点击换一个题记"
-            onClick={() => setPhraseIdx((i) => (i + 1) % PHRASES.length)}
-          >
-            {PHRASES[phraseIdx]}
-          </p>
-        )}
+      {showEpigraph && !removed && (
+        <p
+          className="sj-ed-epigraph"
+          title="点击换一个题记"
+          onClick={() => setPhraseIdx((i) => (i + 1) % PHRASES.length)}
+        >
+          {PHRASES[phraseIdx]}
+        </p>
+      )}
       <header className="sj-ed-head">
         <div className="sj-ed-dateblock">
           <div className="sj-ed-datewrap" ref={pickRef}>

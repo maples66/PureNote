@@ -37,7 +37,7 @@ test.describe("L2 全站内容列宽度", () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/");
     await page.locator(".sj-page").first().waitFor();
-    const navs = ["时间轴", "日历", "搜索", "设置", "写日记"];
+    const navs = ["时间轴", "日历", "搜索", "写日记"];
     for (const name of navs) {
       await page.getByRole("complementary", { name: "主导航" }).getByLabel(name).click();
       if (name === "写日记") {

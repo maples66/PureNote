@@ -243,6 +243,8 @@ export interface BackupConfigDTO {
   maxShardBytes: number;
   keepSnapshots: number;
   smtpFallback: boolean;
+  encrypt: boolean;
+  passwordMode: "persistent" | "once";
 }
 
 /** 配置视图：配置 + 是否已存授权码。对应 Rust `BackupConfigView`。 */
@@ -267,6 +269,14 @@ export interface TransmitReportDTO {
   providerUsed: string;
   parts: number;
   bytes: number;
+  uploaded: number;
+  skipped: number;
+}
+
+/** 云端下载结果，对应 Rust `CloudBundle`（按包内容自动判定是否加密）。 */
+export interface CloudBundleDTO {
+  path: string;
+  encrypted: boolean;
 }
 
 /** 应用锁状态，对应 Rust `AppLockStatus`。 */
@@ -335,6 +345,11 @@ export const COMMANDS = {
   cloudList: "cloud_list",
   cloudFetch: "cloud_fetch",
   cloudDelete: "cloud_delete",
+  cloudPrune: "cloud_prune",
+  cloudPruneAll: "cloud_prune_all",
+  saveBackupPassword: "save_backup_password",
+  getBackupPasswordStatus: "get_backup_password_status",
+  clearBackupPassword: "clear_backup_password",
   appLockStatus: "app_lock_status",
   appLockSet: "app_lock_set",
   appLockVerify: "app_lock_verify",

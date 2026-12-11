@@ -514,6 +514,11 @@ function buildShortcuts() {
     "Mod-b": toggleMark(M("strong")),
     "Mod-i": toggleMark(M("em")),
     "Mod-u": toggleMark(M("underline")),
+    // Tab：在正文插入四个空格缩进（不再跳到侧栏导航）。
+    Tab: ((state, dispatch) => {
+      dispatch?.(state.tr.insertText("    ").scrollIntoView());
+      return true;
+    }) satisfies Command,
   };
 }
 

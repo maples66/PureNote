@@ -58,6 +58,10 @@ pub enum AppError {
     #[error("network/mail channel failure")]
     Network,
 
+    /// 携带面向用户的安全明细的网络/邮箱错误（不含授权码/密码/密钥）。
+    #[error("network/mail channel failure: {0}")]
+    NetworkMsg(String),
+
     #[error("internal error: {0}")]
     Internal(String),
 }
@@ -73,6 +77,7 @@ impl AppError {
             AppError::Unauthorized => ErrorCode::Unauthorized,
             AppError::Offline => ErrorCode::Offline,
             AppError::Network => ErrorCode::Network,
+            AppError::NetworkMsg(..) => ErrorCode::Network,
             AppError::Internal(..) => ErrorCode::Internal,
         }
     }
@@ -82,15 +87,18 @@ impl AppError {
         match self {
             AppError::NotFound { .. } => "内容不存在。".to_string(),
             AppError::Conflict(..) => "已存在同类记录，操作被拒绝。".to_string(),
-            AppError::Validation(..) => "输入不符合要求。".to_string(),
+            AppError::Validation(s) => s.to_string(),
             AppError::ValidationMsg(..) => {
                 "数据包校验未通过，请确认文件完整且来自素笺导出。".to_string()
             }
             AppError::Unauthorized => "需要解锁后才能继续。".to_string(),
             AppError::Offline => "当前离线，请在联网后重试。".to_string(),
             AppError::Network => {
-                "邮箱备份失败：无法连接或认证，请检查网络、邮箱与授权码；你的本地数据未受影响。".to_string()
+                "邮箱备份失败：无法连接或认证，请检查网络、邮箱与授权码；你的本地数据未受影响。"
+                    .to_string()
             }
+            // 网络明细为面向用户的安全文案（不含授权码/密码/密钥）。
+            AppError::NetworkMsg(detail) => detail.clone(),
             // 内部错误：原始原因仅用于本地日志，对 IPC 只给通用文案。
             AppError::Internal(_) => "发生未知错误，你的内容仍安全保存在本机。".to_string(),
         }

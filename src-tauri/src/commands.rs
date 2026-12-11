@@ -7,8 +7,8 @@
 use serde::Serialize;
 
 use crate::applock::{self, AppLockStatus};
-use crate::backup::{self, BackupSummary, RestorePreview};
 use crate::backup::provider;
+use crate::backup::{self, BackupSummary, RestorePreview};
 use crate::db::models::{
     CalendarDay, Category, CategoryCount, Entry, SaveEntryInput, SearchFilter, SearchResultPage,
     TimelineEntry,
@@ -18,7 +18,7 @@ use crate::error::AppError;
 use crate::media::MediaAsset;
 use crate::transfer::{self, ExportSummary, ImportPreview, ImportResult};
 use std::path::PathBuf;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::{DialogExt, FilePath};
 
 /// 把对话框返回的 `FilePath` 归一为本地路径。
@@ -566,9 +566,7 @@ pub fn create_backup(
     db: State<Db>,
     password: String,
 ) -> Result<Option<BackupSummary>, AppError> {
-    if password.is_empty() {
-        return Err(AppError::Validation("备份口令不能为空"));
-    }
+    let password = provider::resolve_password(&password)?;
     let default = format!("purenote-{}.sujianx", crate::time::now_ms());
     let chosen = app
         .dialog()
@@ -604,6 +602,7 @@ pub fn preview_restore(
     path: String,
     password: String,
 ) -> Result<RestorePreview, AppError> {
+    let password = provider::resolve_password(&password)?;
     let staging = staging_dir(&app)?;
     let conn = db.lock()?;
     backup::restore_preview(&conn, &PathBuf::from(&path), &password, &staging)
@@ -618,6 +617,7 @@ pub fn restore_backup(
     password: String,
     strategy: String,
 ) -> Result<crate::transfer::ImportResult, AppError> {
+    let password = provider::resolve_password(&password)?;
     let staging = staging_dir(&app)?;
     let mdir = media_dir(&app)?;
     let conn = db.lock()?;
@@ -675,31 +675,78 @@ pub fn clear_backup_auth(db: State<Db>) -> Result<(), AppError> {
     provider::clear_auth_code(&cfg.email)
 }
 
+/// 保存备份口令到系统安全区（持久模式）。空口令拒绝。
 #[tauri::command]
-pub fn backup_test_connection(db: State<Db>) -> Result<(), AppError> {
-    let (cfg, auth) = load_cfg_auth(&db)?;
-    provider::test_connection(&cfg, &auth)
+pub fn save_backup_password(password: String) -> Result<(), AppError> {
+    if password.is_empty() {
+        return Err(AppError::Validation("口令不能为空"));
+    }
+    provider::set_backup_password(&password)
 }
 
-/// 云备份：本地生成 `.sujianx`（AEAD 加密）→ 分片 → IMAP APPEND（SMTP 兜底）→ 保留策略。
+/// 是否已保存备份口令。
 #[tauri::command]
-pub fn cloud_backup(
+pub fn get_backup_password_status() -> bool {
+    provider::has_backup_password()
+}
+
+/// 清除系统安全区中的备份口令（切换到一次性模式）。
+#[tauri::command]
+pub fn clear_backup_password() -> Result<(), AppError> {
+    provider::clear_backup_password()
+}
+
+#[tauri::command]
+pub async fn backup_test_connection(db: State<'_, Db>) -> Result<(), AppError> {
+    let (cfg, auth) = load_cfg_auth(&db)?;
+    tauri::async_runtime::spawn_blocking(move || provider::test_connection(&cfg, &auth))
+        .await
+        .map_err(|e| AppError::Internal(format!("join: {e}")))?
+}
+
+/// 云备份进度事件负载（事件名 `cloud-backup-progress`）。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CloudProgress {
+    /// `pack`＝本地生成备份包（不确定进度）；`upload`＝分片上传（确定进度）。
+    stage: &'static str,
+    done: usize,
+    total: usize,
+    bytes: u64,
+}
+
+/// 云备份（v2 增量）：按 `encrypt` 生成包 → 枚举对象 → 只上传未存在的对象 + 清单。
+/// 网络在后台线程执行；每上传一个对象发一次 `cloud-backup-progress`。
+#[tauri::command]
+pub async fn cloud_backup(
     app: AppHandle,
-    db: State<Db>,
+    db: State<'_, Db>,
+    encrypt: bool,
     password: String,
 ) -> Result<Option<provider::TransmitReport>, AppError> {
-    if password.is_empty() {
-        return Err(AppError::Validation("备份口令不能为空"));
-    }
+    let password = if encrypt {
+        provider::resolve_password(&password)?
+    } else {
+        String::new()
+    };
+    let _ = app.emit(
+        "cloud-backup-progress",
+        CloudProgress {
+            stage: "pack",
+            done: 0,
+            total: 0,
+            bytes: 0,
+        },
+    );
     let base = app
         .path()
         .app_data_dir()
         .map_err(|e| AppError::Internal(format!("app data dir: {e}")))?;
     let cloud = base.join("cloud");
     std::fs::create_dir_all(&cloud).map_err(|e| AppError::Internal(format!("mkdir cloud: {e}")))?;
-    let dest = cloud.join(format!("{}.sujianx", crate::time::now_ms()));
     let mdir = media_dir(&app)?;
-    let (cfg, auth) = {
+    let stamp = crate::time::now_ms();
+    let (cfg, auth, bytes, known) = {
         let conn = db.lock()?;
         let cfg = provider::load_config(&conn)?;
         if !provider::network_allowed(&cfg) {
@@ -707,45 +754,126 @@ pub fn cloud_backup(
         }
         let auth = provider::get_auth_code(&cfg.email)?
             .ok_or_else(|| AppError::Validation("请先保存授权码"))?;
-        // 生成加密包（同时把 last_backup 指向本地加密副本）
-        backup::create_encrypted_bundle(&conn, &mdir, &dest, &password)?;
-        (cfg, auth)
+        let dest = if encrypt {
+            let p = cloud.join(format!("{stamp}.sujianx"));
+            backup::create_encrypted_bundle(&conn, &mdir, &p, &password)?;
+            p
+        } else {
+            let p = cloud.join(format!("{stamp}.sujian"));
+            transfer::export_bundle(&conn, &mdir, &p)?;
+            p
+        };
+        let bytes =
+            std::fs::read(&dest).map_err(|e| AppError::Internal(format!("read bundle: {e}")))?;
+        let _ = std::fs::remove_file(&dest);
+        let known = provider::load_obj_index(&conn);
+        (cfg, auth, bytes, known)
     };
-    // 网络在 DB 锁外执行，避免阻塞界面。
-    let bytes = std::fs::read(&dest).map_err(|e| AppError::Internal(format!("read bundle: {e}")))?;
-    let report = provider::transmit(&cfg, &auth, &bytes)?;
+    let app2 = app.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        provider::upload_incremental(&cfg, &auth, &bytes, &known, |done, total| {
+            let _ = app2.emit(
+                "cloud-backup-progress",
+                CloudProgress {
+                    stage: "upload",
+                    done,
+                    total,
+                    bytes: 0,
+                },
+            );
+        })
+    })
+    .await
+    .map_err(|e| AppError::Internal(format!("join: {e}")))?;
+    let (report, new_hashes) = result?;
+    // 合并新上传对象 hash 到本地索引。
+    {
+        let conn = db.lock()?;
+        let mut idx = provider::load_obj_index(&conn);
+        for h in new_hashes {
+            idx.insert(h);
+        }
+        provider::save_obj_index(&conn, &idx)?;
+    }
     Ok(Some(report))
 }
 
 /// 列出远端快照（新→旧）。
 #[tauri::command]
-pub fn cloud_list(db: State<Db>) -> Result<Vec<provider::RemoteSnapshot>, AppError> {
+pub async fn cloud_list(db: State<'_, Db>) -> Result<Vec<provider::RemoteSnapshot>, AppError> {
     let (cfg, auth) = load_cfg_auth(&db)?;
-    provider::list_remote(&cfg, &auth)
+    tauri::async_runtime::spawn_blocking(move || provider::list_remote(&cfg, &auth))
+        .await
+        .map_err(|e| AppError::Internal(format!("join: {e}")))?
 }
 
-/// 下载并重组指定快照到 staging 临时 `.sujianx`，返回路径（供 preview_restore/restore_backup 复用）。
+/// 云端下载结果：落地路径 + 是否加密（由包内容自动判定，供前端选择解密恢复或明文导入）。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CloudBundle {
+    pub path: String,
+    pub encrypted: bool,
+}
+
+/// 下载并重组指定快照到 staging，按包内容自动判定加密/明文（含 `header.json`＝加密，否则明文）。
 #[tauri::command]
-pub fn cloud_fetch(
+pub async fn cloud_fetch(
     app: AppHandle,
-    db: State<Db>,
+    db: State<'_, Db>,
     snapshot_id: String,
-) -> Result<String, AppError> {
+) -> Result<CloudBundle, AppError> {
     let (cfg, auth) = load_cfg_auth(&db)?;
-    let bytes = provider::fetch_bundle(&cfg, &auth, &snapshot_id)?;
+    let sid = snapshot_id.clone();
+    let bytes =
+        tauri::async_runtime::spawn_blocking(move || provider::fetch_bundle(&cfg, &auth, &sid))
+            .await
+            .map_err(|e| AppError::Internal(format!("join: {e}")))??;
     let staging = staging_dir(&app)?;
-    std::fs::create_dir_all(&staging).map_err(|e| AppError::Internal(format!("mkdir staging: {e}")))?;
-    let path = staging.join(format!("cloud-{}.sujianx", snapshot_id));
+    std::fs::create_dir_all(&staging)
+        .map_err(|e| AppError::Internal(format!("mkdir staging: {e}")))?;
+    // 两种包都是 ZIP：加密包含 header.json，明文包含 manifest.json。按条目名判定。
+    let encrypted = match zip::ZipArchive::new(std::io::Cursor::new(&bytes)) {
+        Ok(ar) => ar.file_names().any(|n| n == "header.json"),
+        Err(_) => true, // 打不开则按加密处理，交给后续解密步骤报明确错误
+    };
+    let ext = if encrypted { "sujianx" } else { "sujian" };
+    let path = staging.join(format!("cloud-{snapshot_id}.{ext}"));
     std::fs::write(&path, &bytes)
         .map_err(|e| AppError::Internal(format!("write cloud bundle: {e}")))?;
-    Ok(path.display().to_string())
+    Ok(CloudBundle {
+        path: path.display().to_string(),
+        encrypted,
+    })
 }
 
 /// 删除远端指定快照。
 #[tauri::command]
-pub fn cloud_delete(db: State<Db>, snapshot_id: String) -> Result<usize, AppError> {
+pub async fn cloud_delete(db: State<'_, Db>, snapshot_id: String) -> Result<usize, AppError> {
     let (cfg, auth) = load_cfg_auth(&db)?;
-    provider::delete_remote(&cfg, &auth, &snapshot_id)
+    tauri::async_runtime::spawn_blocking(move || provider::delete_remote(&cfg, &auth, &snapshot_id))
+        .await
+        .map_err(|e| AppError::Internal(format!("join: {e}")))?
+}
+
+/// 清理远端旧快照：只保留最新 `keep` 份，删除其余。返回删除的邮件数。
+#[tauri::command]
+pub async fn cloud_prune(db: State<'_, Db>, keep: usize) -> Result<usize, AppError> {
+    let (cfg, auth) = load_cfg_auth(&db)?;
+    tauri::async_runtime::spawn_blocking(move || provider::prune_remote(&cfg, &auth, keep))
+        .await
+        .map_err(|e| AppError::Internal(format!("join: {e}")))?
+}
+
+/// 彻底清空云端备份：删除文件夹内所有本应用备份邮件（清单 + 对象），并清空本地索引以便下次全量重传。
+#[tauri::command]
+pub async fn cloud_prune_all(db: State<'_, Db>) -> Result<usize, AppError> {
+    let (cfg, auth) = load_cfg_auth(&db)?;
+    let n = tauri::async_runtime::spawn_blocking(move || provider::prune_all_remote(&cfg, &auth))
+        .await
+        .map_err(|e| AppError::Internal(format!("join: {e}")))?;
+    let conn = db.lock()?;
+    provider::clear_obj_index(&conn)?;
+    n
 }
 
 /// 读取配置 + 授权码（授权码来自 keyring，不入配置）。

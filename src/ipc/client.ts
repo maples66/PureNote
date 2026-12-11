@@ -3,6 +3,7 @@
  * 归一化为 {@link IPCError}。组件层只与本模块打交道，不直接 import Tauri API。
  */
 import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { COMMANDS, isErrorCode } from "./types";
 import type {
   AppLockStatusDTO,
@@ -10,6 +11,7 @@ import type {
   BackupConfigViewDTO,
   BackupSummaryDTO,
   CalendarDayDTO,
+  CloudBundleDTO,
   CategoryCountDTO,
   CategoryDTO,
   DataDirsDTO,
@@ -358,9 +360,23 @@ export function backupTestConnection(): Promise<void> {
   return callCommand<void>(COMMANDS.backupTestConnection);
 }
 
-/** 立即云备份：本地加密 → 分片 → 上传。口令为空时后端拒绝。 */
-export function cloudBackup(password: string): Promise<TransmitReportDTO | null> {
-  return callCommand<TransmitReportDTO | null>(COMMANDS.cloudBackup, { password });
+/** 立即云备份：按 encrypt 生成密文/明文包 → 分片 → 上传（后台线程）。加密时口令为空则后端拒绝。 */
+export function cloudBackup(password: string, encrypt: boolean): Promise<TransmitReportDTO | null> {
+  return callCommand<TransmitReportDTO | null>(COMMANDS.cloudBackup, { password, encrypt });
+}
+
+/** 云备份进度事件负载。`pack`＝本地打包（不确定），`upload`＝分片上传（done/total 确定）。 */
+export interface CloudProgress {
+  stage: "pack" | "upload";
+  done: number;
+  total: number;
+  bytes: number;
+}
+
+/** 订阅云备份进度事件；非 Tauri 环境返回空实现。返回取消订阅函数。 */
+export async function onCloudBackupProgress(cb: (p: CloudProgress) => void): Promise<UnlistenFn> {
+  if (!isTauri()) return () => {};
+  return listen<CloudProgress>("cloud-backup-progress", (e) => cb(e.payload));
 }
 
 /** 列出远端快照（新→旧）。 */
@@ -368,14 +384,39 @@ export function cloudList(): Promise<RemoteSnapshotDTO[]> {
   return callCommand<RemoteSnapshotDTO[]>(COMMANDS.cloudList);
 }
 
-/** 下载并重组指定快照到 staging，返回 `.sujianx` 路径（供 previewRestore/restoreBackup 复用）。 */
-export function cloudFetch(snapshotId: string): Promise<string> {
-  return callCommand<string>(COMMANDS.cloudFetch, { snapshotId });
+/** 下载并重组指定快照到 staging，返回落地路径 + 是否加密（后端按包内容自动判定）。 */
+export function cloudFetch(snapshotId: string): Promise<CloudBundleDTO> {
+  return callCommand<CloudBundleDTO>(COMMANDS.cloudFetch, { snapshotId });
 }
 
 /** 删除远端指定快照，返回删除的邮件数。 */
 export function cloudDelete(snapshotId: string): Promise<number> {
   return callCommand<number>(COMMANDS.cloudDelete, { snapshotId });
+}
+
+/** 清理远端旧快照：只保留最新 keep 份，返回删除的邮件数。 */
+export function cloudPrune(keep: number): Promise<number> {
+  return callCommand<number>(COMMANDS.cloudPrune, { keep });
+}
+
+/** 彻底清空云端备份：删除文件夹内所有本应用备份邮件，返回删除数。 */
+export function cloudPruneAll(): Promise<number> {
+  return callCommand<number>(COMMANDS.cloudPruneAll, {});
+}
+
+/** 保存备份口令到系统安全区（持久模式）。 */
+export function saveBackupPassword(password: string): Promise<void> {
+  return callCommand<void>(COMMANDS.saveBackupPassword, { password });
+}
+
+/** 是否已保存备份口令。 */
+export function getBackupPasswordStatus(): Promise<boolean> {
+  return callCommand<boolean>(COMMANDS.getBackupPasswordStatus);
+}
+
+/** 清除系统安全区中的备份口令。 */
+export function clearBackupPassword(): Promise<void> {
+  return callCommand<void>(COMMANDS.clearBackupPassword);
 }
 
 // ---------- M5 §5.9：应用锁 / 数据目录 / 快照 ----------

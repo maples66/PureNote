@@ -116,6 +116,11 @@ pub fn run() {
             commands::cloud_list,
             commands::cloud_fetch,
             commands::cloud_delete,
+            commands::cloud_prune,
+            commands::cloud_prune_all,
+            commands::save_backup_password,
+            commands::get_backup_password_status,
+            commands::clear_backup_password,
             diagnostics::collect_diagnostics,
             diagnostics::save_diagnostics
         ])

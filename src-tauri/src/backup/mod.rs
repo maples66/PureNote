@@ -133,6 +133,53 @@ fn sha256_hex(bytes: &[u8]) -> String {
     h.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }
 
+fn sha256_bytes(bytes: &[u8]) -> [u8; 32] {
+    use sha2::Digest;
+    let mut h = Sha256::new();
+    h.update(bytes);
+    h.finalize().into()
+}
+
+/// 由明文内容派生的确定性 nonce（12 字节）。相同明文→相同 nonce；配合每对象独立密钥，
+/// 既不发生 (key,nonce) 复用，又让未变媒体的密文稳定，从而可内容寻址去重。
+fn nonce_of(plaintext: &[u8]) -> [u8; 12] {
+    let digest = sha256_bytes(&[b"purenote-nonce-v1:".as_slice(), plaintext].concat());
+    let mut n = [0u8; 12];
+    n.copy_from_slice(&digest[..12]);
+    n
+}
+
+/// 读取或首次生成持久化 KDF salt（存 settings，跨备份稳定，使媒体密文可去重）。
+fn get_or_create_salt(conn: &Connection) -> Result<[u8; 16], AppError> {
+    use rusqlite::OptionalExtension;
+    let raw: Option<String> = conn
+        .query_row(
+            "SELECT value_json FROM settings WHERE key='backup_salt'",
+            [],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(|e| AppError::Internal(format!("read backup_salt: {e}")))?;
+    if let Some(s) = raw {
+        if let Ok(bytes) = B64.decode(&s) {
+            if bytes.len() == 16 {
+                let mut a = [0u8; 16];
+                a.copy_from_slice(&bytes);
+                return Ok(a);
+            }
+        }
+    }
+    let salt = rand_bytes::<16>();
+    let enc = B64.encode(salt);
+    conn.execute(
+        "INSERT INTO settings(key,value_json,updated_at) VALUES('backup_salt',?1,?2)
+         ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json, updated_at=excluded.updated_at",
+        rusqlite::params![enc, crate::time::now_ms()],
+    )
+    .map_err(|e| AppError::Internal(format!("save backup_salt: {e}")))?;
+    Ok(salt)
+}
+
 pub(crate) fn derive_mk(
     password: &str,
     salt: &[u8],
@@ -221,9 +268,10 @@ fn create_with_kdf(
     let exported_at = data.get("exportedAt").and_then(|v| v.as_i64()).unwrap_or(0);
     let media = transfer::media_parts(conn, media_dir)?;
 
-    let salt = rand_bytes::<16>();
+    let salt = get_or_create_salt(conn)?;
     let mk = derive_mk(password, &salt, kdf)?;
-    let sk = rand_bytes::<32>();
+    // 稳定数据密钥：由 mk 确定性派生，使未变媒体的密文跨备份一致（内容寻址去重的前提）。
+    let sk = object_key(&mk, "sk");
     let snapshot_id = uuid::Uuid::new_v4().simple().to_string();
 
     let w_nonce = rand_bytes::<12>();
@@ -233,7 +281,7 @@ fn create_with_kdf(
     let mut payloads: Vec<(String, Vec<u8>)> = Vec::new(); // (zip 成员名, 密文)
 
     // 数据对象
-    let d_nonce = rand_bytes::<12>();
+    let d_nonce = nonce_of(&data_json);
     let d_ct = aes_encrypt(
         &object_key(&sk, "data.json"),
         &d_nonce,
@@ -252,7 +300,7 @@ fn create_with_kdf(
     // 媒体对象（逐文件）
     let mut media_count = 0i64;
     for (name, bytes) in &media {
-        let n = rand_bytes::<12>();
+        let n = nonce_of(bytes);
         let ct = aes_encrypt(&object_key(&sk, name), &n, &aad(name, "media"), bytes)?;
         objects.push(ObjectMeta {
             id: name.clone(),
@@ -773,5 +821,45 @@ mod tests {
         assert!(!plain.exists());
         assert!(keep.exists());
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn dedup_invariant_salt_stable_and_ct_deterministic() {
+        // 去重成立的两条不变量：
+        // 1) KDF salt 持久化后跨调用稳定 → mk/sk 稳定；
+        // 2) 同一 (sk, 明文) 经 object_key + nonce_of 加密得到相同密文 → 未变媒体密文稳定。
+        let c = conn();
+        let s1 = get_or_create_salt(&c).unwrap();
+        let s2 = get_or_create_salt(&c).unwrap();
+        assert_eq!(s1, s2, "salt 必须持久稳定");
+
+        let k = light_kdf();
+        let mk = derive_mk("pw", &s1, &k).unwrap();
+        let sk = object_key(&mk, "sk");
+        let media = b"immutable-media-bytes".to_vec();
+        let ct1 = aes_encrypt(
+            &object_key(&sk, "img-1"),
+            &nonce_of(&media),
+            &aad("img-1", "media"),
+            &media,
+        )
+        .unwrap();
+        let ct2 = aes_encrypt(
+            &object_key(&sk, "img-1"),
+            &nonce_of(&media),
+            &aad("img-1", "media"),
+            &media,
+        )
+        .unwrap();
+        assert_eq!(ct1, ct2, "同内容同密钥→密文稳定（可内容寻址去重）");
+        // 内容变化 → 密文变化
+        let ct3 = aes_encrypt(
+            &object_key(&sk, "img-1"),
+            &nonce_of(b"changed"),
+            &aad("img-1", "media"),
+            b"changed",
+        )
+        .unwrap();
+        assert_ne!(ct1, ct3);
     }
 }

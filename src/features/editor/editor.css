@@ -343,6 +343,8 @@
   min-height: 160px;
   font-family: var(--sj-font-body, var(--sj-font-serif));
   outline: none;
+  /* 保留空格，使 Tab 插入的四空格缩进可见 */
+  white-space: pre-wrap;
 }
 .sj-pm:focus {
   outline: none;
