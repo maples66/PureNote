@@ -1,4 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from "react";
+
+export interface VirtualListHandle {
+  scrollToTop: (smooth?: boolean) => void;
+}
 
 export interface VirtualListProps<T> {
   items: T[];
@@ -10,6 +14,10 @@ export interface VirtualListProps<T> {
   overscan?: number;
   className?: string;
   onEndReached?: () => void;
+  /** 滚动位置回调（用于“回到顶部”按钮等）。 */
+  onScroll?: (scrollTop: number) => void;
+  /** 命令式接口：滚动到顶部。 */
+  apiRef?: MutableRefObject<VirtualListHandle | null>;
 }
 
 /** 变高虚拟列表：前缀偏移定位可见区间，上下用占位撑高，滚动容器自身。 */
@@ -21,10 +29,24 @@ export default function VirtualList<T>({
   overscan = 6,
   className,
   onEndReached,
+  onScroll,
+  apiRef,
 }: VirtualListProps<T>) {
   const ref = useRef<HTMLDivElement>(null);
   const [scrollTop, setScrollTop] = useState(0);
   const [vh, setVh] = useState(480);
+
+  useEffect(() => {
+    if (!apiRef) return;
+    apiRef.current = {
+      scrollToTop: (smooth = true) => {
+        ref.current?.scrollTo({ top: 0, behavior: smooth ? "smooth" : "auto" });
+      },
+    };
+    return () => {
+      apiRef.current = null;
+    };
+  }, [apiRef]);
 
   const heightAt = useMemo(() => {
     const fn: (item: T, index: number) => number =
@@ -48,20 +70,21 @@ export default function VirtualList<T>({
     if (!el) return;
     const measure = () => setVh(el.clientHeight || 480);
     measure();
-    const onScroll = () => {
+    const onScrollEvent = () => {
       setScrollTop(el.scrollTop);
+      onScroll?.(el.scrollTop);
       if (onEndReached && el.scrollTop + el.clientHeight >= el.scrollHeight - 320) {
         onEndReached();
       }
     };
-    el.addEventListener("scroll", onScroll, { passive: true });
+    el.addEventListener("scroll", onScrollEvent, { passive: true });
     const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
     ro?.observe(el);
     return () => {
-      el.removeEventListener("scroll", onScroll);
+      el.removeEventListener("scroll", onScrollEvent);
       ro?.disconnect();
     };
-  }, [onEndReached]);
+  }, [onEndReached, onScroll]);
 
   const totalH = offsets[items.length] ?? 0;
 

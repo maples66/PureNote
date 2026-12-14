@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Chip, EmptyState, SelectInput, TextInput } from "../../components";
+import { Chip, EmptyState, Icon, SelectInput, TextInput } from "../../components";
 import { isTauri, searchEntries } from "../../ipc/client";
 import type { SearchFilterDTO, SearchHitDTO } from "../../ipc/types";
 import { labelOf, useCategories } from "../useCategories";
@@ -99,12 +99,13 @@ export default function SearchPage(props: PageProps) {
         </Chip>
         {category && (
           <Chip active onClick={() => setCategory("")}>
-            分类：{labelOf(categories, category)} ✕
+            分类：{labelOf(categories, category)}{" "}
+            <Icon name="x-circle" size={14} className="sj-ic" />
           </Chip>
         )}
         {media && (
           <Chip active onClick={() => setMedia("")}>
-            含媒体 ✕
+            含媒体 <Icon name="x-circle" size={14} className="sj-ic" />
           </Chip>
         )}
       </div>
@@ -175,11 +176,19 @@ export default function SearchPage(props: PageProps) {
                 tabIndex={0}
                 aria-label={`打开 ${h.entryDate} 的日记`}
                 onClick={() =>
-                  onNavigate("write", { date: h.entryDate, category: h.categoryKey, entryId: h.entryId })
+                  onNavigate("write", {
+                    date: h.entryDate,
+                    category: h.categoryKey,
+                    entryId: h.entryId,
+                  })
                 }
                 onKeyDown={(e) => {
                   if (e.key === "Enter")
-                    onNavigate("write", { date: h.entryDate, category: h.categoryKey, entryId: h.entryId });
+                    onNavigate("write", {
+                      date: h.entryDate,
+                      category: h.categoryKey,
+                      entryId: h.entryId,
+                    });
                 }}
               >
                 <div className="sj-result-meta">

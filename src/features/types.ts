@@ -2,7 +2,7 @@ import type { ViewId } from "../components/AppShell";
 
 export type ThemeMode = "system" | "light" | "dark";
 
-/** 应用内路由目标（P0-2：从时间轴/搜索/日历打开指定日期/分类的日记）。 */
+/** 应用内路由目标（P0-2：从时光轴/搜索/日历打开指定日期/分类的日记）。 */
 export interface Route {
   date?: string;
   category?: string;

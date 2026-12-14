@@ -38,7 +38,7 @@ describe("CalendarPage", () => {
     const grid = screen.getByRole("grid", { name: /日历/ });
     const days = within(grid).getAllByText(/^\d+$/);
     expect(days.length).toBeGreaterThanOrEqual(28);
-    const today = document.querySelector(".sj-cal-day.today");
+    const today = document.querySelector(".sj-cl-day.today");
     expect(today).not.toBeNull();
   });
 
@@ -46,6 +46,6 @@ describe("CalendarPage", () => {
     render(<CalendarPage onNavigate={noop} themeMode="light" onThemeMode={noop} />);
     const grid = screen.getByRole("grid", { name: /日历/ });
     fireEvent.click(within(grid).getByText("15"));
-    expect(screen.getByText("在应用内查看每日记录")).toBeTruthy();
+    expect(screen.getByText(/在应用内查看每日记录/)).toBeTruthy();
   });
 });

@@ -10,7 +10,7 @@
 | `editor/`     | 写作内核：ProseMirror Schema、工具栏、自动保存、IME             | M1     |
 | `entries/`    | 日记领域：`entry_get_or_create(date, category)`、唯一性、回收站 | M1–M2  |
 | `categories/` | 分类管理与迁移                                                  | M2     |
-| `timeline/`   | 时间轴（分组、虚拟滚动、媒体封面优先级）                        | M2     |
+| `timeline/`   | 时光轴（分组、虚拟滚动、媒体封面优先级）                        | M2     |
 | `calendar/`   | 日历月视图与当日详情                                            | M2     |
 | `search/`     | 全文检索（FTS5）与筛选                                          | M2     |
 | `media/`      | 图片 / 音频 / 视频节点与媒体 GC                                 | M3     |

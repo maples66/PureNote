@@ -1,0 +1,138 @@
+/* 无边框窗口框架：透明窗 + 自绘圆角 + 标题栏。
+   标题栏背景与内容同色、无 border-bottom，避免顶部「凸线」。 */
+.sj-window {
+  position: relative;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--sj-canvas);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.sj-window.is-max {
+  border-radius: 0;
+}
+.sj-window-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.sj-window-body > * {
+  flex: 1;
+  min-width: 0;
+}
+
+.sj-titlebar {
+  flex: 0 0 auto;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  background: var(--sj-canvas);
+  color: var(--sj-ink-2);
+  -webkit-user-select: none;
+  user-select: none;
+  position: relative;
+  z-index: 5;
+}
+.sj-titlebar-brand {
+  padding-left: 18px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  color: var(--sj-ink-2);
+}
+.sj-titlebar-fill {
+  flex: 1;
+  height: 100%;
+}
+.sj-titlebar-actions {
+  display: flex;
+  height: 100%;
+}
+.sj-tb-btn {
+  width: 46px;
+  height: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--sj-ink-2);
+  transition:
+    background 0.12s ease,
+    color 0.12s ease;
+}
+.sj-tb-btn:hover {
+  background: var(--sj-surface-2);
+  color: var(--sj-ink);
+}
+.sj-tb-close:hover {
+  background: var(--sj-danger);
+  color: #fff;
+}
+
+/* 缩放手柄（透明热区，位于标题栏四边/四角） */
+.sj-rz {
+  position: absolute;
+  z-index: 6;
+}
+.sj-rz-n {
+  top: 0;
+  left: 12px;
+  right: 12px;
+  height: 5px;
+  cursor: ns-resize;
+}
+.sj-rz-s {
+  bottom: 0;
+  left: 12px;
+  right: 12px;
+  height: 5px;
+  cursor: ns-resize;
+}
+.sj-rz-w {
+  left: 0;
+  top: 12px;
+  bottom: 12px;
+  width: 5px;
+  cursor: ew-resize;
+}
+.sj-rz-e {
+  right: 0;
+  top: 12px;
+  bottom: 12px;
+  width: 5px;
+  cursor: ew-resize;
+}
+.sj-rz-nw {
+  left: 0;
+  top: 0;
+  width: 12px;
+  height: 12px;
+  cursor: nwse-resize;
+}
+.sj-rz-ne {
+  right: 0;
+  top: 0;
+  width: 12px;
+  height: 12px;
+  cursor: nesw-resize;
+}
+.sj-rz-sw {
+  left: 0;
+  bottom: 0;
+  width: 12px;
+  height: 12px;
+  cursor: nesw-resize;
+}
+.sj-rz-se {
+  right: 0;
+  bottom: 0;
+  width: 12px;
+  height: 12px;
+  cursor: nwse-resize;
+}
+
+/* 纸张质感噪点从 body 移到窗口容器，圆角内生效 */
+html[data-paper="on"] .sj-window {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.035'/%3E%3C/svg%3E");
+  background-repeat: repeat;
+}

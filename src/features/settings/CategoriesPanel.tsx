@@ -28,7 +28,7 @@ export default function CategoriesPanel() {
     listCategories()
       .then((list) => {
         setCats(list);
-        refreshCategories(); // 同步共享缓存，写作/时间轴/搜索即时可见新分类
+        refreshCategories(); // 同步共享缓存，写作/时光轴/搜索即时可见新分类
       })
       .catch(() => toast("读取分类失败", "error"));
   }, [available, toast]);

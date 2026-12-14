@@ -4,8 +4,8 @@
 use rusqlite::{params, Connection, OptionalExtension};
 
 use super::models::{
-    CalendarDay, CalendarDot, CalendarEntryBrief, Category, Entry, SearchFilter, SearchHit,
-    SearchResultPage, TimelineEntry,
+    CalendarDay, CalendarDot, CalendarEntryBrief, Category, Entry, MonthStats, SearchFilter,
+    SearchHit, SearchResultPage, TimelineEntry,
 };
 use crate::error::AppError;
 use crate::time;
@@ -729,18 +729,27 @@ pub fn search_page(
 // ---------- 日历聚合 ----------
 
 /// 某月每日聚合：分类色点（最多 3 个 +N）、是否含媒体。仅统计正式日记（非冲突、未删除）。
-pub fn calendar_month(
+/// 按 [first,last] 日期区间聚合每日分类色点与条目摘要（封面 video>image>audio）。
+/// `max_entries` 控制每日条目摘要上限（月视图 3；周/日视图更大以便展开）。
+fn collect_days(
     conn: &Connection,
-    year: i32,
-    month: i32,
+    first: &str,
+    last: &str,
+    max_entries: usize,
 ) -> Result<Vec<CalendarDay>, AppError> {
-    let first = format!("{:04}-{:02}-01", year, month);
-    let last = format!("{:04}-{:02}-31", year, month); // 字典序上界，覆盖当月所有日
     let mut stmt = conn
         .prepare(
             "SELECT e.entry_date, c.key, c.color,
                     (SELECT COUNT(*) FROM entry_media em WHERE em.entry_id = e.id) AS mc,
-                    e.id, e.title, substr(e.search_text, 1, 80)
+                    e.id, e.title, substr(e.search_text, 1, 120), e.word_count,
+                    (SELECT ma.kind FROM entry_media em JOIN media_assets ma ON ma.id = em.media_id
+                      WHERE em.entry_id = e.id GROUP BY ma.kind
+                      ORDER BY CASE ma.kind WHEN 'video' THEN 0 WHEN 'image' THEN 1 ELSE 2 END
+                      LIMIT 1),
+                    (SELECT ma.path FROM entry_media em JOIN media_assets ma ON ma.id = em.media_id
+                      WHERE em.entry_id = e.id GROUP BY ma.kind
+                      ORDER BY CASE ma.kind WHEN 'video' THEN 0 WHEN 'image' THEN 1 ELSE 2 END
+                      LIMIT 1)
              FROM entries e JOIN categories c ON c.key = e.category_key
              WHERE e.deleted_at IS NULL AND e.is_conflict = 0 AND e.entry_date BETWEEN ?1 AND ?2
              ORDER BY e.entry_date ASC, c.sort_order ASC, e.created_at ASC",
@@ -748,27 +757,27 @@ pub fn calendar_month(
         .map_err(db_err)?;
     let rows = stmt
         .query_map(params![first, last], |r| {
-            Ok((
-                r.get::<_, String>(0)?,
-                r.get::<_, String>(1)?,
-                r.get::<_, String>(2)?,
-                r.get::<_, i64>(3)?,
-                r.get::<_, String>(4)?,
-                r.get::<_, Option<String>>(5)?,
-                r.get::<_, String>(6)?,
-            ))
+            let key: String = r.get(1)?;
+            let color: String = r.get(2)?;
+            let mc: i64 = r.get(3)?;
+            let brief = CalendarEntryBrief {
+                id: r.get(4)?,
+                title: r.get(5)?,
+                snippet: r.get(6)?,
+                media_count: mc,
+                category_key: key.clone(),
+                category_color: color.clone(),
+                cover_kind: r.get(8)?,
+                cover_path: r.get(9)?,
+                word_count: r.get(7)?,
+            };
+            Ok((r.get::<_, String>(0)?, key, color, mc, brief))
         })
         .map_err(db_err)?;
 
     let mut days: Vec<CalendarDay> = Vec::new();
     for row in rows {
-        let (date, key, color, mc, id, title, snippet) = row.map_err(db_err)?;
-        let brief = CalendarEntryBrief {
-            id,
-            title,
-            snippet,
-            media_count: mc,
-        };
+        let (date, key, color, mc, brief) = row.map_err(db_err)?;
         match days.last_mut() {
             Some(day) if day.date == date => {
                 if !day.dots.iter().any(|d| d.key == key) {
@@ -788,17 +797,56 @@ pub fn calendar_month(
             }),
         }
     }
-    // 色点上限 3，其余并入 +N；当日条目摘要上限 3。
     for day in days.iter_mut() {
         if day.dots.len() > 3 {
             day.extra = (day.dots.len() - 3) as u32;
             day.dots.truncate(3);
         }
-        if day.entries.len() > 3 {
-            day.entries.truncate(3);
+        if day.entries.len() > max_entries {
+            day.entries.truncate(max_entries);
         }
     }
     Ok(days)
+}
+
+pub fn calendar_month(
+    conn: &Connection,
+    year: i32,
+    month: i32,
+) -> Result<Vec<CalendarDay>, AppError> {
+    let first = format!("{:04}-{:02}-01", year, month);
+    let last = format!("{:04}-{:02}-31", year, month);
+    collect_days(conn, &first, &last, 3)
+}
+
+/// 按日期区间取数（周视图 / 日视图）。start/end 为 `YYYY-MM-DD`。
+pub fn calendar_range(
+    conn: &Connection,
+    start: &str,
+    end: &str,
+) -> Result<Vec<CalendarDay>, AppError> {
+    if !time::is_valid_date(start) || !time::is_valid_date(end) {
+        return Err(AppError::Validation("日期格式应为 YYYY-MM-DD"));
+    }
+    collect_days(conn, start, end, 50)
+}
+
+/// 某月写作统计（篇数 + 总字数）。
+pub fn month_stats(conn: &Connection, year: i32, month: i32) -> Result<MonthStats, AppError> {
+    let first = format!("{:04}-{:02}-01", year, month);
+    let last = format!("{:04}-{:02}-31", year, month);
+    conn.query_row(
+        "SELECT COUNT(*), COALESCE(SUM(word_count), 0) FROM entries
+         WHERE deleted_at IS NULL AND is_conflict = 0 AND entry_date BETWEEN ?1 AND ?2",
+        params![first, last],
+        |r| {
+            Ok(MonthStats {
+                entries_count: r.get(0)?,
+                total_words: r.get(1)?,
+            })
+        },
+    )
+    .map_err(db_err)
 }
 
 // ---------- 时间轴 ----------
@@ -1241,6 +1289,74 @@ mod tests {
         assert_eq!(day.dots.len(), 3); // 上限 3
         assert_eq!(day.extra, 2); // 5 类 → +2
         assert!(day.has_media);
+    }
+
+    #[test]
+    fn calendar_range_covers_days_with_cover_and_words() {
+        let c = fresh();
+        let a = entry_get_or_create(&c, "2026-12-10", "life").unwrap();
+        save_entry(
+            &c,
+            &SaveEntryInput {
+                id: a.id.clone(),
+                title: Some("标题A".into()),
+                body_json: "{}".into(),
+                plain_text: "今天去了公园".into(),
+                expected_revision: None,
+            },
+        )
+        .unwrap();
+        add_media(&c, &a.id, "image", "sha-img");
+        let b = entry_get_or_create(&c, "2026-12-11", "work").unwrap();
+        save_entry(
+            &c,
+            &SaveEntryInput {
+                id: b.id,
+                title: None,
+                body_json: "{}".into(),
+                plain_text: "工作".into(),
+                expected_revision: None,
+            },
+        )
+        .unwrap();
+        let days = calendar_range(&c, "2026-12-10", "2026-12-11").unwrap();
+        assert_eq!(days.len(), 2);
+        let d10 = days.iter().find(|d| d.date == "2026-12-10").unwrap();
+        assert_eq!(d10.entries[0].cover_kind.as_deref(), Some("image"));
+        assert_eq!(d10.entries[0].category_key, "life");
+        assert_eq!(d10.entries[0].word_count, 6);
+    }
+
+    #[test]
+    fn month_stats_counts_entries_and_words() {
+        let c = fresh();
+        let a = entry_get_or_create(&c, "2026-12-01", "life").unwrap();
+        save_entry(
+            &c,
+            &SaveEntryInput {
+                id: a.id,
+                title: None,
+                body_json: "{}".into(),
+                plain_text: "一二三四".into(),
+                expected_revision: None,
+            },
+        )
+        .unwrap();
+        let b = entry_get_or_create(&c, "2026-12-02", "work").unwrap();
+        save_entry(
+            &c,
+            &SaveEntryInput {
+                id: b.id,
+                title: None,
+                body_json: "{}".into(),
+                plain_text: "五六".into(),
+                expected_revision: None,
+            },
+        )
+        .unwrap();
+        let s = month_stats(&c, 2026, 12).unwrap();
+        assert_eq!(s.entries_count, 2);
+        assert_eq!(s.total_words, 6);
     }
 
     #[test]

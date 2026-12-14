@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppShell, LockScreen, ToastProvider } from "./components";
 import Icon from "./components/Icon";
+import { WindowFrame } from "./components/TitleBar";
 import type { ViewId } from "./components";
 import {
   CalendarPage,
@@ -110,33 +111,35 @@ export default function App() {
 
   return (
     <ToastProvider>
-      {locked ? (
-        <LockScreen onUnlocked={() => setLocked(false)} />
-      ) : view === "settings" ? (
-        <div className="sj-settings-full">
-          <header className="sj-settings-full__bar">
-            <button type="button" className="sj-settings-full__back" onClick={backFromSettings}>
-              <Icon name="chevron-left" size={18} />
-              <span>返回</span>
-            </button>
-            <strong>设置</strong>
-            <span className="sj-settings-full__spacer" />
-          </header>
-          <div className="sj-settings-full__body">
-            <SettingsPage {...pageProps} />
+      <WindowFrame>
+        {locked ? (
+          <LockScreen onUnlocked={() => setLocked(false)} />
+        ) : view === "settings" ? (
+          <div className="sj-settings-full">
+            <header className="sj-settings-full__bar">
+              <button type="button" className="sj-settings-full__back" onClick={backFromSettings}>
+                <Icon name="chevron-left" size={18} />
+                <span>返回</span>
+              </button>
+              <strong>设置</strong>
+              <span className="sj-settings-full__spacer" />
+            </header>
+            <div className="sj-settings-full__body">
+              <SettingsPage {...pageProps} />
+            </div>
           </div>
-        </div>
-      ) : (
-        <AppShell
-          activeView={view}
-          onNavigate={navigate}
-          onCategory={(key) => navigate("write", { category: key })}
-          theme={effective}
-          onToggleTheme={toggleTheme}
-        >
-          {renderPage()}
-        </AppShell>
-      )}
+        ) : (
+          <AppShell
+            activeView={view}
+            onNavigate={navigate}
+            onCategory={(key) => navigate("write", { category: key })}
+            theme={effective}
+            onToggleTheme={toggleTheme}
+          >
+            {renderPage()}
+          </AppShell>
+        )}
+      </WindowFrame>
     </ToastProvider>
   );
 }

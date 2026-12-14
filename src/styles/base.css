@@ -19,7 +19,7 @@ body,
 
 body {
   margin: 0;
-  background: var(--sj-canvas);
+  background: transparent;
   color: var(--sj-ink);
   font-family: var(--sj-font-ui);
   font-size: 14px;
@@ -117,11 +117,7 @@ a {
   color: var(--sj-ink);
 }
 
-/* 纸张质感：极轻噪点纸纹（2% 强度），默认按设置开关（data-paper）。 */
-html[data-paper="on"] body {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.035'/%3E%3C/svg%3E");
-  background-repeat: repeat;
-}
+/* 纸张质感噪点已移至窗口容器（见 TitleBar.css 的 .sj-window），以适配透明圆角窗。 */
 
 /* 尊重系统「减少动态效果」 */
 @media (prefers-reduced-motion: reduce) {

@@ -36,7 +36,7 @@ export default function TrashPage({ onNavigate }: PageProps) {
     try {
       await restoreEntry(id);
       load();
-      toast("已恢复到时间轴");
+      toast("已恢复到时光轴");
     } catch {
       toast("恢复失败", "error");
     }
@@ -78,7 +78,7 @@ export default function TrashPage({ onNavigate }: PageProps) {
           description="删除的日记会先进入这里，30 天内可恢复。"
           action={
             <Button variant="primary" onClick={() => onNavigate("timeline")}>
-              去时间轴
+              去时光轴
             </Button>
           }
         />

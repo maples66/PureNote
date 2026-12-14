@@ -15,7 +15,7 @@ interface NavItem {
 const PRIMARY_NAV: NavItem[] = [
   { id: "write", label: "写日记", icon: "pen-line" },
   { id: "calendar", label: "日历", icon: "calendar-days" },
-  { id: "timeline", label: "时间轴", icon: "list" },
+  { id: "timeline", label: "时光轴", icon: "list" },
   { id: "search", label: "搜索", icon: "search" },
   { id: "stats", label: "统计", icon: "chart-column" },
   { id: "trash", label: "回收站", icon: "trash" },
@@ -30,7 +30,7 @@ const BOTTOM_NAV: NavItem[] = [
 
 const TITLES: Record<ViewId, { title: string; hint: string }> = {
   write: { title: "素笺", hint: "" },
-  timeline: { title: "时间轴", hint: "回顾" },
+  timeline: { title: "时光轴", hint: "回顾" },
   calendar: { title: "日历", hint: "月视图" },
   search: { title: "搜索", hint: "全文检索" },
   stats: { title: "统计", hint: "写作足迹" },
@@ -155,7 +155,7 @@ export default function AppShell({
       </aside>
 
       <main className="sj-main">
-        {activeView !== "write" && (
+        {activeView !== "write" && activeView !== "timeline" && (
           <header className="sj-topbar">
             <div className="sj-top-left">
               <strong>{title}</strong>

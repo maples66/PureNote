@@ -1,6 +1,6 @@
 import type { TimelineEntryDTO } from "../../ipc/types";
 
-/** 时间轴按年/月分组（假定入参已按日期倒序；按连续同月聚合为分组）。 */
+/** 时光轴按年/月分组（假定入参已按日期倒序；按连续同月聚合为分组）。 */
 export interface TimelineGroup {
   year: number;
   month: number;

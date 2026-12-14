@@ -2,8 +2,7 @@
 .sj-app {
   display: grid;
   grid-template-columns: var(--sj-sidebar-w) 1fr;
-  height: 100vh;
-  height: 100dvh;
+  height: 100%;
   overflow: hidden;
   background: var(--sj-surface);
 }
@@ -260,12 +259,12 @@
 .sj-content[data-view="write"] .sj-page {
   width: 100%;
 }
-/* 时间轴：内部虚拟列表滚动 */
+/* 时光轴：页头 + 中轴列表自行管理，内容区不留白。 */
 .sj-content[data-view="timeline"] {
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  padding: var(--sj-space-6) var(--sj-space-10) var(--sj-space-5);
+  padding: 0;
 }
 .sj-content[data-view="timeline"] .sj-page {
   width: 100%;
@@ -365,7 +364,7 @@
   .sj-app {
     display: flex;
     flex-direction: column;
-    height: 100dvh;
+    height: 100%;
     overflow: hidden;
   }
   .sj-sidebar {

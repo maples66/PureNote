@@ -136,11 +136,30 @@ export interface CalendarDayDTO {
   dots: { key: string; color: string }[];
   extra: number;
   hasMedia: boolean;
-  /** L12：当日条目摘要（最多 3）。 */
-  entries: { id: string; title: string | null; snippet: string; mediaCount: number }[];
+  /** 当日条目摘要（月视图最多 3；周/日视图更多）。 */
+  entries: CalendarEntryDTO[];
 }
 
-/** 时间轴条目。 */
+/** 日历当日条目摘要，对应 Rust `CalendarEntryBrief`。 */
+export interface CalendarEntryDTO {
+  id: string;
+  title: string | null;
+  snippet: string;
+  mediaCount: number;
+  categoryKey: string;
+  categoryColor: string;
+  coverKind: "video" | "image" | "audio" | null;
+  coverPath?: string | null;
+  wordCount: number;
+}
+
+/** 某月写作统计，对应 Rust `MonthStats`。 */
+export interface MonthStatsDTO {
+  entriesCount: number;
+  totalWords: number;
+}
+
+/** 时光轴条目。 */
 export interface TimelineEntryDTO {
   id: string;
   entryDate: string;
@@ -309,6 +328,8 @@ export const COMMANDS = {
   clearDraft: "clear_draft",
   searchEntries: "search_entries",
   calendarMonth: "calendar_month",
+  calendarRange: "calendar_range",
+  monthStats: "month_stats",
   timelinePage: "timeline_page",
   appendConflictCopy: "append_conflict_copy",
   todayCategoryCounts: "today_category_counts",

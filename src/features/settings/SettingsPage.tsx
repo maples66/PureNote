@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { Button, Dialog, SelectInput, TextInput, Toggle, useToast } from "../../components";
+import { Button, Dialog, Icon, SelectInput, TextInput, Toggle, useToast } from "../../components";
 import {
   appLockDisable,
   appLockSet,
@@ -842,7 +842,9 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
 
               {/* 区块 1：安全与加密 */}
               <div className="sj-bk-block">
-                <div className="sj-bk-head">🔒 安全与加密</div>
+                <div className="sj-bk-head">
+                  <Icon name="lock" size={16} className="sj-ic" /> 安全与加密
+                </div>
                 <Row label="加密备份" hint="开启后，本地与云端备份均会加密。">
                   <Toggle checked={encrypt} onChange={onToggleEncrypt} label="加密备份" />
                 </Row>
@@ -890,7 +892,10 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
                               flexWrap: "wrap",
                             }}
                           >
-                            <span className="sj-ok">✅ 已保存在系统安全凭证中</span>
+                            <span className="sj-ok">
+                              <Icon name="check-circle" size={16} className="sj-ic" />{" "}
+                              已保存在系统安全凭证中
+                            </span>
                             <Button
                               variant="ghost"
                               disabled={cloudBusy}
@@ -908,7 +913,10 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
                               flexWrap: "wrap",
                             }}
                           >
-                            <span className="sj-warn">⚠️ 尚未设置备份口令</span>
+                            <span className="sj-warn">
+                              <Icon name="alert-bell" size={16} className="sj-ic" />{" "}
+                              尚未设置备份口令
+                            </span>
                             <Button disabled={cloudBusy} onClick={() => void askPassword("set")}>
                               设置备份口令
                             </Button>
@@ -921,7 +929,7 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
                       </p>
                     )}
                     <p className="sj-danger">
-                      ⚠
+                      <Icon name="alert-bell" size={15} className="sj-ic" />{" "}
                       由于采用本地强加密，开发团队无法帮你找回密码。丢失口令意味着永远丢失这些日记数据，请务必牢记或自行留存。
                     </p>
                   </>
@@ -930,7 +938,9 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
 
               {/* 区块 2：本地备份 */}
               <div className="sj-bk-block">
-                <div className="sj-bk-head">💾 本地备份</div>
+                <div className="sj-bk-head">
+                  <Icon name="storage-box" size={16} className="sj-ic" /> 本地备份
+                </div>
                 {encrypt ? (
                   <>
                     <Row label="最近一次备份" hint="最近一次成功生成的加密备份。">
@@ -950,7 +960,7 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
                             {lastBk.path.split(/[\\/]/).pop()}
                           </span>
                           <Button variant="ghost" onClick={doRevealBackup}>
-                            打开所在文件夹
+                            <Icon name="open-folder" size={16} className="sj-ic" /> 打开所在文件夹
                           </Button>
                         </span>
                       ) : (
@@ -994,14 +1004,16 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
                   hint="从已配置的云端邮箱选一份备份，自动识别加密/明文后预览并合并到本机。"
                 >
                   <Button disabled={!cloudCfg?.enabled || !cloudHasAuth} onClick={openCloudImport}>
-                    从云端导入
+                    <Icon name="restore" size={16} className="sj-ic" /> 从云端导入
                   </Button>
                 </Row>
               </div>
 
               {/* 区块 3：云端备份 */}
               <div className="sj-bk-block">
-                <div className="sj-bk-head">☁️ 云端备份（QQ 邮箱）</div>
+                <div className="sj-bk-head">
+                  <Icon name="cloud" size={16} className="sj-ic" /> 云端备份（QQ 邮箱）
+                </div>
                 {cloudCfg ? (
                   <>
                     <Row
@@ -1087,7 +1099,7 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
                               disabled={cloudBusy || !cloudHasAuth}
                               onClick={testConn}
                             >
-                              测试连接
+                              <Icon name="plug" size={16} className="sj-ic" /> 测试连接
                             </Button>
                           </span>
                         </Row>
@@ -1101,7 +1113,7 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
                               disabled={!cloudHasAuth}
                               onClick={openCloudImport}
                             >
-                              从云端恢复
+                              <Icon name="restore" size={16} className="sj-ic" /> 从云端恢复
                             </Button>
                           </span>
                         </Row>
@@ -1142,24 +1154,26 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
               {/* 区块 4：远端快照列表 */}
               {cloudCfg?.enabled && (
                 <div className="sj-bk-block">
-                  <div className="sj-bk-head">📦 云端历史快照</div>
+                  <div className="sj-bk-head">
+                    <Icon name="archive-scrolls" size={16} className="sj-ic" /> 云端历史快照
+                  </div>
                   <Row
                     label="快照管理"
                     hint="列出邮箱中的备份，可恢复或删除；「清理旧备份」只保留最新一份。"
                   >
                     <span style={{ display: "inline-flex", gap: 8, flexWrap: "wrap" }}>
                       <Button disabled={cloudBusy} onClick={refreshRemote}>
-                        刷新列表
+                        <Icon name="refresh" size={16} className="sj-ic" /> 刷新列表
                       </Button>
                       <Button variant="ghost" disabled={cloudBusy} onClick={doPrune}>
-                        清理旧备份
+                        <Icon name="trash" size={16} className="sj-ic" /> 清理旧备份
                       </Button>
                       <Button
                         variant="ghost"
                         disabled={cloudBusy}
                         onClick={() => setPruneAllOpen(true)}
                       >
-                        清空云端备份
+                        <Icon name="x-circle" size={16} className="sj-ic" /> 清空云端备份
                       </Button>
                     </span>
                   </Row>
@@ -1563,7 +1577,8 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
           </div>
         )}
         <p className="sj-danger">
-          ⚠ 系统不存储明文口令，一旦遗忘无法找回数据。请务必牢记或自行做好记录。
+          <Icon name="alert-bell" size={15} className="sj-ic" />{" "}
+          系统不存储明文口令，一旦遗忘无法找回数据。请务必牢记或自行做好记录。
         </p>
       </Dialog>
 

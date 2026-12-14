@@ -88,7 +88,7 @@ export default function EditorPage(props: PageProps) {
     lastCategoryKey = category.key;
   }, [isoDate, category.key]);
 
-  // 外部导航（时间轴/搜索/日历/侧栏分类）指定日期或分类时同步。
+  // 外部导航（时光轴/搜索/日历/侧栏分类）指定日期或分类时同步。
   useEffect(() => {
     if (props.route?.date) setDate(props.route.date);
   }, [props.route]);

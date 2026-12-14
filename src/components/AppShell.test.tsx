@@ -21,10 +21,10 @@ function renderShell(activeView: ViewId = "write") {
 }
 
 describe("AppShell", () => {
-  it("渲染品牌与主导航（写日记/时间轴/日历/搜索）", () => {
+  it("渲染品牌与主导航（写日记/时光轴/日历/搜索）", () => {
     const { sidebar } = renderShell();
     expect(within(sidebar).getByText("写日记")).toBeTruthy();
-    expect(within(sidebar).getByText("时间轴")).toBeTruthy();
+    expect(within(sidebar).getByText("时光轴")).toBeTruthy();
     expect(within(sidebar).getByText("日历")).toBeTruthy();
     expect(within(sidebar).getByText("搜索")).toBeTruthy();
   });
@@ -38,13 +38,13 @@ describe("AppShell", () => {
 
   it("点击导航触发 onNavigate", () => {
     const { sidebar, onNavigate } = renderShell();
-    fireEvent.click(within(sidebar).getByText("时间轴"));
+    fireEvent.click(within(sidebar).getByText("时光轴"));
     expect(onNavigate).toHaveBeenCalledWith("timeline");
   });
 
   it("图标按钮具备可访问名称", () => {
-    // 首页隐藏通用顶栏（由编辑器自己的头部承担），因此用其他视图验证。
-    const { getByLabelText, onToggleTheme } = renderShell("timeline");
+    // 首页与时光轴使用自己的页头，因此用其他视图验证通用顶栏。
+    const { getByLabelText, onToggleTheme } = renderShell("calendar");
     const themeBtn = getByLabelText("切换到深色");
     expect(themeBtn).toBeTruthy();
     fireEvent.click(themeBtn);

@@ -10,8 +10,8 @@ use crate::applock::{self, AppLockStatus};
 use crate::backup::provider;
 use crate::backup::{self, BackupSummary, RestorePreview};
 use crate::db::models::{
-    CalendarDay, Category, CategoryCount, Entry, SaveEntryInput, SearchFilter, SearchResultPage,
-    TimelineEntry,
+    CalendarDay, Category, CategoryCount, Entry, MonthStats, SaveEntryInput, SearchFilter,
+    SearchResultPage, TimelineEntry,
 };
 use crate::db::{validate_snapshot, Db};
 use crate::error::AppError;
@@ -242,6 +242,22 @@ pub fn search_entries(
 pub fn calendar_month(db: State<Db>, year: i32, month: i32) -> Result<Vec<CalendarDay>, AppError> {
     db.lock()
         .map(|c| crate::db::repository::calendar_month(&c, year, month))?
+}
+
+#[tauri::command]
+pub fn calendar_range(
+    db: State<Db>,
+    start: String,
+    end: String,
+) -> Result<Vec<CalendarDay>, AppError> {
+    db.lock()
+        .map(|c| crate::db::repository::calendar_range(&c, &start, &end))?
+}
+
+#[tauri::command]
+pub fn month_stats(db: State<Db>, year: i32, month: i32) -> Result<MonthStats, AppError> {
+    db.lock()
+        .map(|c| crate::db::repository::month_stats(&c, year, month))?
 }
 
 #[tauri::command]

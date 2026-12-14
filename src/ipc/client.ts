@@ -11,6 +11,7 @@ import type {
   BackupConfigViewDTO,
   BackupSummaryDTO,
   CalendarDayDTO,
+  MonthStatsDTO,
   CloudBundleDTO,
   CategoryCountDTO,
   CategoryDTO,
@@ -154,7 +155,7 @@ export function clearDraft(key: string): Promise<void> {
   return callCommand<void>(COMMANDS.clearDraft, { key });
 }
 
-// ---------- M2：搜索 / 日历 / 时间轴 / 冲突副本 ----------
+// ---------- M2：搜索 / 日历 / 时光轴 / 冲突副本 ----------
 
 export function searchEntries(
   query: string,
@@ -172,6 +173,16 @@ export function searchEntries(
 
 export function calendarMonth(year: number, month: number): Promise<CalendarDayDTO[]> {
   return callCommand<CalendarDayDTO[]>(COMMANDS.calendarMonth, { year, month });
+}
+
+/** 按日期区间取数（周/日视图）。 */
+export function calendarRange(start: string, end: string): Promise<CalendarDayDTO[]> {
+  return callCommand<CalendarDayDTO[]>(COMMANDS.calendarRange, { start, end });
+}
+
+/** 某月写作统计（篇数 / 字数）。 */
+export function monthStats(year: number, month: number): Promise<MonthStatsDTO> {
+  return callCommand<MonthStatsDTO>(COMMANDS.monthStats, { year, month });
 }
 
 export interface TimelineCursor {

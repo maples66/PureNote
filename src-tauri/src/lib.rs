@@ -72,6 +72,8 @@ pub fn run() {
             commands::clear_draft,
             commands::search_entries,
             commands::calendar_month,
+            commands::calendar_range,
+            commands::month_stats,
             commands::timeline_page,
             commands::append_conflict_copy,
             commands::today_category_counts,

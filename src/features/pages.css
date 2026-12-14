@@ -5,44 +5,6 @@
   display: flex;
   flex-direction: column;
 }
-.sj-page--timeline {
-  height: 100%;
-  min-height: 0;
-  /* 占满内容宽度：竖排筛选贴左边、消除左侧大空白；中轴在剩余区域居中。 */
-  max-width: none;
-  width: 100%;
-  margin-inline: 0;
-}
-.sj-tl-list {
-  flex: 1;
-  min-height: 0;
-  padding-right: 4px;
-  position: relative;
-  /* 中轴：一条 2px 竖线居中，随内容区呈现 */
-  background: linear-gradient(var(--sj-line-strong), var(--sj-line-strong)) center / 2px 100%
-    no-repeat;
-}
-/* 时间轴整体：左侧竖排分类筛选 + 右侧中轴列表 */
-.sj-tl-body {
-  display: flex;
-  gap: 16px;
-  flex: 1;
-  min-height: 0;
-}
-.sj-tl-filters {
-  flex: 0 0 auto;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-  padding-top: 4px;
-}
-.sj-tl-area {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-}
 /* 预览弹窗内容 */
 .sj-tl-preview {
   display: flex;
@@ -278,142 +240,6 @@
   position: relative;
 }
 
-/* 时间轴：中轴 + 左右交替节点（媒体优先缩略 + 分类色点切换）。 */
-.sj-tl-meta {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--sj-ink-3);
-  font-size: 12px;
-}
-.sj-tlnode {
-  position: relative;
-  height: 100%;
-}
-.sj-tlnode__dot {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  background: var(--sj-accent);
-  border: 2px solid var(--sj-canvas);
-  transform: translate(-50%, -50%);
-  z-index: 2;
-}
-.sj-tlnode__date {
-  position: absolute;
-  left: 50%;
-  top: calc(50% + 14px);
-  transform: translateX(-50%);
-  font-size: 12px;
-  color: var(--sj-ink-3);
-  white-space: nowrap;
-}
-.sj-tlnode__card {
-  position: absolute;
-  top: 50%;
-  transform: translateY(-50%);
-  width: min(calc(50% - 44px), 360px);
-  background: var(--sj-surface);
-  border: var(--sj-border);
-  border-radius: var(--sj-radius-container);
-  padding: 10px;
-  cursor: pointer;
-}
-.sj-tlnode__card:hover {
-  background: var(--sj-surface-2);
-}
-.sj-tlnode--right .sj-tlnode__card {
-  left: calc(50% + 44px);
-}
-.sj-tlnode--left .sj-tlnode__card {
-  right: calc(50% + 44px);
-}
-.sj-tlnode__thumb {
-  position: relative;
-  width: 100%;
-  height: 120px;
-  border-radius: 8px;
-  overflow: hidden;
-  background: var(--sj-canvas);
-  border: 1px solid var(--sj-line);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.sj-tlnode__img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
-.sj-tlnode__media-icon {
-  color: var(--sj-ink-3);
-}
-.sj-tlnode__text {
-  width: 100%;
-  height: 100%;
-  padding: 10px 12px;
-  overflow: hidden;
-}
-.sj-tlnode__title {
-  font-weight: 600;
-  font-size: 14px;
-  color: var(--sj-ink);
-  margin-bottom: 4px;
-}
-.sj-tlnode__snippet {
-  font-size: 13px;
-  color: var(--sj-ink-2);
-  line-height: 1.5;
-  display: -webkit-box;
-  -webkit-line-clamp: 4;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-.sj-tlnode__badge {
-  position: absolute;
-  top: 6px;
-  left: 6px;
-  background: rgba(0, 0, 0, 0.55);
-  color: #fff;
-  font-size: 11px;
-  padding: 2px 6px;
-  border-radius: 6px;
-}
-.sj-tlnode__dots {
-  display: flex;
-  gap: 8px;
-  margin-top: 10px;
-}
-.sj-tlnode__catdot {
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  border: 2px solid transparent;
-  padding: 0;
-  cursor: pointer;
-}
-.sj-tlnode__catdot.active {
-  border-color: var(--sj-ink);
-}
-@media (max-width: 600px) {
-  .sj-tlnode__card {
-    width: calc(50% - 24px);
-  }
-  .sj-tlnode--right .sj-tlnode__card {
-    left: calc(50% + 24px);
-  }
-  .sj-tlnode--left .sj-tlnode__card {
-    right: calc(50% + 24px);
-  }
-  .sj-tlnode__thumb {
-    height: 96px;
-  }
-}
-
 /* 设置（§5.5 对齐网格）。L2：统一到 720 列，网格用 minmax(0,1fr) 防溢出。 */
 .sj-set-layout {
   display: grid;
@@ -625,6 +451,10 @@
   font-size: 15px;
   margin: 12px 0 6px;
 }
+/* 内联图标基线对齐（emoji → SVG 后统一观感） */
+.sj-ic {
+  vertical-align: -3px;
+}
 /* 分段控件（口令模式） */
 .sj-seg {
   display: inline-flex;
@@ -762,8 +592,7 @@
 .sj-settings-full {
   display: flex;
   flex-direction: column;
-  height: 100vh;
-  height: 100dvh;
+  height: 100%;
   background: var(--sj-canvas);
   overflow: hidden;
 }

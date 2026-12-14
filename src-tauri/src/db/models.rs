@@ -102,6 +102,23 @@ pub struct CalendarEntryBrief {
     pub title: Option<String>,
     pub snippet: String,
     pub media_count: i64,
+    /// 该条目所属分类（详情卡片色点/筛选）。
+    pub category_key: String,
+    pub category_color: String,
+    /// 封面优先级 video>image>audio（与时光轴一致）。
+    /// 'video' | 'image' | 'audio' | null
+    pub cover_kind: Option<String>,
+    /// 封面媒体主文件绝对路径（前端据此取 `<stem>.t256.webp` 缩略图）。
+    pub cover_path: Option<String>,
+    pub word_count: i64,
+}
+
+/// 某月写作统计（日历卡片底部统计条）。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MonthStats {
+    pub entries_count: i64,
+    pub total_words: i64,
 }
 
 /// 时间轴条目（分页返回，前端按年/月分组）。封面优先级由查询计算。
