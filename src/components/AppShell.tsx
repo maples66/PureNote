@@ -155,7 +155,7 @@ export default function AppShell({
       </aside>
 
       <main className="sj-main">
-        {activeView !== "write" && activeView !== "timeline" && (
+        {activeView !== "write" && activeView !== "timeline" && activeView !== "calendar" && (
           <header className="sj-topbar">
             <div className="sj-top-left">
               <strong>{title}</strong>

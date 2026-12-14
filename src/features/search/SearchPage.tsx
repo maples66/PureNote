@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Chip, EmptyState, Icon, SelectInput, TextInput } from "../../components";
-import { isTauri, searchEntries } from "../../ipc/client";
+import { searchEntries } from "../../ipc/client";
 import type { SearchFilterDTO, SearchHitDTO } from "../../ipc/types";
 import { labelOf, useCategories } from "../useCategories";
 import type { PageProps } from "../types";
@@ -29,7 +29,7 @@ export default function SearchPage(props: PageProps) {
   const [hits, setHits] = useState<SearchHitDTO[]>([]);
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(false);
-  const available = isTauri();
+  const available = true; // 网页预览注入演示数据；APK(Tauri) 走真实后端
 
   const filter: SearchFilterDTO = {
     category: category || null,

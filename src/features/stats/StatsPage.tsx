@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { IconButton } from "../../components";
-import { calendarMonth, isTauri } from "../../ipc/client";
+import { calendarMonth } from "../../ipc/client";
 import type { CalendarDayDTO } from "../../ipc/types";
 import { useCategories } from "../useCategories";
 import type { PageProps } from "../types";
@@ -37,7 +37,7 @@ export default function StatsPage(_props: PageProps) {
   const [year, setYear] = useState(now.getFullYear());
   const [months, setMonths] = useState<CalendarDayDTO[][] | null>(null);
   const [failed, setFailed] = useState(false);
-  const available = isTauri();
+  const available = true; // 网页预览注入演示数据；APK(Tauri) 走真实后端
 
   useEffect(() => {
     setMonths(null);

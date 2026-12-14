@@ -31,7 +31,7 @@ describe("App 集成", () => {
   it("顶栏主题按钮可在深浅间切换", () => {
     render(<App />);
     // 首页使用无边框画布，主题按钮位于其他页面的顶栏；先进入日历。
-    fireEvent.click(within(sidebar()).getByText("日历"));
+    fireEvent.click(within(sidebar()).getByText("搜索"));
     const before = document.documentElement.dataset.theme;
     fireEvent.click(screen.getByLabelText(before === "dark" ? "切换到浅色" : "切换到深色"));
     expect(document.documentElement.dataset.theme).not.toBe(before);

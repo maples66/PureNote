@@ -27,7 +27,7 @@
   height: 40px;
   display: flex;
   align-items: center;
-  background: var(--sj-canvas);
+  background: var(--sj-surface);
   color: var(--sj-ink-2);
   -webkit-user-select: none;
   user-select: none;

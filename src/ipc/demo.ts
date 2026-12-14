@@ -1,0 +1,306 @@
+/**
+ * 网页预览演示数据（仅在非 Tauri 环境注入，用于在浏览器/手机浏览器里查看页面设计与交互）。
+ * 不接后端、不实现真实功能；APK（Tauri）运行时不会走这里。
+ */
+import type {
+  CalendarDayDTO,
+  CalendarEntryDTO,
+  CategoryCountDTO,
+  EntryDTO,
+  MonthStatsDTO,
+  SearchFilterDTO,
+  SearchResultDTO,
+  TimelineEntryDTO,
+} from "./types";
+
+const CATS = [
+  { key: "life", label: "生活", color: "var(--sj-cat-life)", icon: "coffee" },
+  { key: "work", label: "工作", color: "var(--sj-cat-work)", icon: "briefcase" },
+  { key: "study", label: "学习", color: "var(--sj-cat-study)", icon: "book-open" },
+  { key: "mood", label: "心情", color: "var(--sj-cat-mood)", icon: "cloud" },
+  { key: "travel", label: "旅行", color: "var(--sj-cat-travel)", icon: "map-pin" },
+];
+
+const SNIPPETS = [
+  "今天过得很平静，午后下起了小雨，泡了壶茶。",
+  "和朋友一起吃了火锅，聊了很多有趣的话题。",
+  "读完了一本书的最后一章，收获很多，想记下几笔。",
+  "清晨去公园跑步，空气很好，人也清醒。",
+  "工作告一段落，终于可以好好休息一下了。",
+  "记录一件小事，未来的我会感谢现在的自己。",
+  "晚霞很美，在阳台看了好久，舍不得进屋。",
+  "学了一个新技能，慢慢来反而比较快。",
+  "周末整理房间，扔掉了很多不需要的东西。",
+  "给家里打了个电话，说了些稀松平常的日常。",
+];
+const TITLES: (string | null)[] = [
+  "小雨的午后",
+  "火锅局",
+  "读书笔记",
+  "晨跑",
+  "阶段性收尾",
+  "一件小事",
+  "晚霞",
+  "新技能",
+  "断舍离",
+  "家常电话",
+  null,
+  null,
+];
+
+const pad = (n: number) => String(n).padStart(2, "0");
+const iso = (y: number, m: number, d: number) => `${y}-${pad(m)}-${pad(d)}`;
+const dim = (y: number, m: number) => new Date(y, m, 0).getDate();
+
+/** 该日是否有日记、几条（确定性伪随机，保证切月/翻页稳定）。 */
+function dayPlan(y: number, m: number, d: number): number {
+  const h = (d * 7 + m * 3 + (y % 4)) % 10;
+  if (h < 4) return 0;
+  return 1 + (h % 3);
+}
+
+function entryFor(date: string, idx: number): CalendarEntryDTO {
+  const d = Number(date.slice(8));
+  const cat = CATS[(d + idx) % CATS.length] ?? CATS[0]!;
+  const kindIdx = (d + idx) % 5;
+  const coverKind: CalendarEntryDTO["coverKind"] =
+    kindIdx === 0 ? "video" : kindIdx === 1 ? "image" : kindIdx === 2 ? "audio" : null;
+  const snippet = SNIPPETS[(d + idx) % SNIPPETS.length] ?? SNIPPETS[0]!;
+  const title = TITLES[(d + idx) % TITLES.length] ?? null;
+  return {
+    id: `demo-${date}-${idx}`,
+    title,
+    snippet,
+    mediaCount: coverKind ? 1 + (idx % 2) : 0,
+    categoryKey: cat.key,
+    categoryColor: cat.color,
+    coverKind,
+    coverPath: coverKind ? `demo/${date}-${idx}.webp` : null,
+    wordCount: snippet.length + 8,
+  };
+}
+
+function buildDay(
+  date: string,
+  y: number,
+  m: number,
+  d: number,
+  maxEntries: number,
+): CalendarDayDTO | null {
+  const n = dayPlan(y, m, d);
+  if (!n) return null;
+  const entries: CalendarEntryDTO[] = [];
+  const dotsMap = new Map<string, string>();
+  let hasMedia = false;
+  for (let i = 0; i < n; i++) {
+    const e = entryFor(date, i);
+    entries.push(e);
+    dotsMap.set(e.categoryKey, e.categoryColor);
+    if (e.coverKind) hasMedia = true;
+  }
+  const dots = [...dotsMap].map(([key, color]) => ({ key, color }));
+  return {
+    date,
+    dots: dots.slice(0, 3),
+    extra: Math.max(0, dots.length - 3),
+    hasMedia,
+    entries: entries.slice(0, maxEntries),
+  };
+}
+
+export function demoCalendarMonth(y: number, m: number): CalendarDayDTO[] {
+  const out: CalendarDayDTO[] = [];
+  const D = dim(y, m);
+  for (let d = 1; d <= D; d++) {
+    const day = buildDay(iso(y, m, d), y, m, d, 3);
+    if (day) out.push(day);
+  }
+  return out;
+}
+
+export function demoCalendarRange(start: string, end: string): CalendarDayDTO[] {
+  const sy = Number(start.slice(0, 4));
+  const sm = Number(start.slice(5, 7));
+  const sd = Number(start.slice(8, 10));
+  const ey = Number(end.slice(0, 4));
+  const em = Number(end.slice(5, 7));
+  const ed = Number(end.slice(8, 10));
+  const out: CalendarDayDTO[] = [];
+  let y = sy;
+  let m = sm;
+  let d = sd;
+  let guard = 0;
+  while (guard++ < 500) {
+    const afterEnd = y > ey || (y === ey && m > em) || (y === ey && m === em && d > ed);
+    if (afterEnd) break;
+    const D = dim(y, m);
+    if (d > D) {
+      d = 1;
+      m += 1;
+      if (m > 12) {
+        m = 1;
+        y += 1;
+      }
+      continue;
+    }
+    const date = iso(y, m, d);
+    if (date >= start && date <= end) {
+      const day = buildDay(date, y, m, d, 50);
+      if (day) out.push(day);
+    }
+    d += 1;
+  }
+  return out;
+}
+
+export function demoMonthStats(y: number, m: number): MonthStatsDTO {
+  let count = 0;
+  let words = 0;
+  const D = dim(y, m);
+  for (let d = 1; d <= D; d++) {
+    const n = dayPlan(y, m, d);
+    for (let i = 0; i < n; i++) {
+      const e = entryFor(iso(y, m, d), i);
+      count += 1;
+      words += e.wordCount;
+    }
+  }
+  return { entriesCount: count, totalWords: words };
+}
+
+export function demoTodayCategoryCounts(date: string): CategoryCountDTO[] {
+  const y = Number(date.slice(0, 4));
+  const m = Number(date.slice(5, 7));
+  const d = Number(date.slice(8, 10));
+  const n = dayPlan(y, m, d);
+  const map = new Map<string, number>();
+  for (let i = 0; i < n; i++) {
+    const cat = CATS[(d + i) % CATS.length] ?? CATS[0]!;
+    map.set(cat.key, (map.get(cat.key) ?? 0) + 1);
+  }
+  return [...map].map(([key, count]) => ({ key, count }));
+}
+
+/** 最近约 120 天的全部条目（倒序），供时光轴/搜索复用。 */
+function demoAllTimeline(): TimelineEntryDTO[] {
+  const now = new Date();
+  const all: TimelineEntryDTO[] = [];
+  for (let back = 0; back < 120; back++) {
+    const dt = new Date(now.getFullYear(), now.getMonth(), now.getDate() - back);
+    const y = dt.getFullYear();
+    const m = dt.getMonth() + 1;
+    const d = dt.getDate();
+    const n = dayPlan(y, m, d);
+    const date = iso(y, m, d);
+    for (let i = 0; i < n; i++) {
+      const e = entryFor(date, i);
+      const cat = CATS.find((c) => c.key === e.categoryKey) ?? CATS[0]!;
+      all.push({
+        id: e.id,
+        entryDate: date,
+        createdAt: now.getTime() - back * 86400000 - i * 1000,
+        categoryKey: e.categoryKey,
+        categoryColor: e.categoryColor,
+        categoryIcon: cat.icon,
+        title: e.title,
+        snippet: e.snippet,
+        mediaCount: e.mediaCount,
+        coverKind: e.coverKind,
+        coverPath: e.coverPath,
+      });
+    }
+  }
+  return all;
+}
+
+export function demoTimelinePage(beforeDate: string | null, limit: number): TimelineEntryDTO[] {
+  const all = demoAllTimeline();
+  let list = all;
+  if (beforeDate) {
+    const idx = all.findIndex((x) => x.entryDate < beforeDate);
+    list = idx < 0 ? [] : all.slice(idx);
+  }
+  return list.slice(0, limit);
+}
+
+export function demoSearchEntries(
+  query: string,
+  filter: SearchFilterDTO | undefined,
+  offset: number,
+  limit: number,
+): SearchResultDTO {
+  let list = demoAllTimeline();
+  if (filter?.category) list = list.filter((x) => x.categoryKey === filter.category);
+  if (filter?.media && filter.media !== "any")
+    list = list.filter((x) => x.coverKind === filter.media);
+  if (filter?.dateFrom) list = list.filter((x) => x.entryDate >= filter.dateFrom!);
+  if (filter?.dateTo) list = list.filter((x) => x.entryDate <= filter.dateTo!);
+  const q = query.trim();
+  if (q) list = list.filter((x) => x.snippet.includes(q) || (x.title ?? "").includes(q));
+  const page = list.slice(offset, offset + limit);
+  return {
+    hits: page.map((x) => ({
+      entryId: x.id,
+      entryDate: x.entryDate,
+      categoryKey: x.categoryKey,
+      title: x.title,
+      snippet: x.snippet,
+      isConflict: false,
+    })),
+    hasMore: offset + limit < list.length,
+  };
+}
+
+let trashCache: EntryDTO[] | null = null;
+function baseTrash(): EntryDTO[] {
+  const now = new Date();
+  const mk = (
+    id: string,
+    date: string,
+    catIdx: number,
+    daysAgo: number,
+    title: string,
+    snip: string,
+  ): EntryDTO => {
+    const cat = CATS[catIdx] ?? CATS[0]!;
+    return {
+      id,
+      entryDate: date,
+      categoryKey: cat.key,
+      title,
+      bodyJson: "{}",
+      wordCount: snip.length,
+      isConflict: false,
+      deletedAt: Date.now() - daysAgo * 86400000,
+      createdAt: Date.now() - (daysAgo + 3) * 86400000,
+      updatedAt: Date.now() - daysAgo * 86400000,
+      revision: 1,
+    };
+  };
+  return [
+    mk(
+      "demo-trash-1",
+      iso(now.getFullYear(), now.getMonth() + 1, 6),
+      0,
+      3,
+      "旧稿",
+      "一段被删掉的草稿内容。",
+    ),
+    mk("demo-trash-2", "2026-01-15", 1, 9, "误删的日记", "这篇之前删掉了，可以恢复。"),
+  ];
+}
+export function demoListTrash(): EntryDTO[] {
+  if (!trashCache) trashCache = baseTrash();
+  return trashCache.map((x) => ({ ...x }));
+}
+export function demoRemoveTrash(id: string): void {
+  if (trashCache) trashCache = trashCache.filter((x) => x.id !== id);
+}
+
+export function demoGetEntryByDate(_date: string, _categoryKey: string): EntryDTO | null {
+  return null;
+}
+
+export function demoListConflicts(): EntryDTO[] {
+  return [];
+}

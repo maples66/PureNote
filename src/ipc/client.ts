@@ -5,6 +5,18 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { COMMANDS, isErrorCode } from "./types";
+import {
+  demoCalendarMonth,
+  demoCalendarRange,
+  demoGetEntryByDate,
+  demoListConflicts,
+  demoListTrash,
+  demoMonthStats,
+  demoRemoveTrash,
+  demoSearchEntries,
+  demoTimelinePage,
+  demoTodayCategoryCounts,
+} from "./demo";
 import type {
   AppLockStatusDTO,
   BackupConfigDTO,
@@ -132,6 +144,7 @@ export function getOrCreateEntry(date: string, categoryKey: string): Promise<Ent
 }
 
 export function getEntryByDate(date: string, categoryKey: string): Promise<EntryDTO | null> {
+  if (!isTauri()) return Promise.resolve(demoGetEntryByDate(date, categoryKey));
   return callCommand<EntryDTO | null>(COMMANDS.getEntryByDate, { date, category: categoryKey });
 }
 
@@ -163,6 +176,7 @@ export function searchEntries(
   offset = 0,
   limit = 50,
 ): Promise<SearchResultDTO> {
+  if (!isTauri()) return Promise.resolve(demoSearchEntries(query, filter, offset, limit));
   return callCommand<SearchResultDTO>(COMMANDS.searchEntries, {
     query,
     filter: filter ?? null,
@@ -172,16 +186,19 @@ export function searchEntries(
 }
 
 export function calendarMonth(year: number, month: number): Promise<CalendarDayDTO[]> {
+  if (!isTauri()) return Promise.resolve(demoCalendarMonth(year, month));
   return callCommand<CalendarDayDTO[]>(COMMANDS.calendarMonth, { year, month });
 }
 
 /** 按日期区间取数（周/日视图）。 */
 export function calendarRange(start: string, end: string): Promise<CalendarDayDTO[]> {
+  if (!isTauri()) return Promise.resolve(demoCalendarRange(start, end));
   return callCommand<CalendarDayDTO[]>(COMMANDS.calendarRange, { start, end });
 }
 
 /** 某月写作统计（篇数 / 字数）。 */
 export function monthStats(year: number, month: number): Promise<MonthStatsDTO> {
+  if (!isTauri()) return Promise.resolve(demoMonthStats(year, month));
   return callCommand<MonthStatsDTO>(COMMANDS.monthStats, { year, month });
 }
 
@@ -195,6 +212,7 @@ export function timelinePage(
   cursor?: TimelineCursor | null,
   limit = 50,
 ): Promise<TimelineEntryDTO[]> {
+  if (!isTauri()) return Promise.resolve(demoTimelinePage(cursor?.entryDate ?? null, limit));
   return callCommand<TimelineEntryDTO[]>(COMMANDS.timelinePage, {
     beforeDate: cursor?.entryDate ?? null,
     beforeCreatedAt: cursor?.createdAt ?? null,
@@ -208,6 +226,7 @@ export function appendConflictCopy(date: string, categoryKey: string): Promise<E
 }
 
 export function todayCategoryCounts(date: string): Promise<CategoryCountDTO[]> {
+  if (!isTauri()) return Promise.resolve(demoTodayCategoryCounts(date));
   return callCommand<CategoryCountDTO[]>(COMMANDS.todayCategoryCounts, { date });
 }
 
@@ -216,10 +235,15 @@ export function softDelete(id: string): Promise<void> {
 }
 
 export function listTrash(): Promise<EntryDTO[]> {
+  if (!isTauri()) return Promise.resolve(demoListTrash());
   return callCommand<EntryDTO[]>(COMMANDS.listTrash);
 }
 
 export function restoreEntry(id: string): Promise<EntryDTO> {
+  if (!isTauri()) {
+    demoRemoveTrash(id);
+    return Promise.resolve({} as EntryDTO);
+  }
   return callCommand<EntryDTO>(COMMANDS.restoreEntry, { id });
 }
 
@@ -484,11 +508,16 @@ export function clearData(): Promise<number> {
 
 /** F12：彻底删除回收站中的某条目（不可恢复）。 */
 export function purgeEntry(id: string): Promise<void> {
+  if (!isTauri()) {
+    demoRemoveTrash(id);
+    return Promise.resolve();
+  }
   return callCommand<void>(COMMANDS.purgeEntry, { id });
 }
 
 /** F7：列出冲突副本。 */
 export function listConflicts(): Promise<EntryDTO[]> {
+  if (!isTauri()) return Promise.resolve(demoListConflicts());
   return callCommand<EntryDTO[]>(COMMANDS.listConflicts);
 }
 

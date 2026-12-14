@@ -99,7 +99,7 @@ type Mode = "month" | "week" | "day";
 export default function CalendarPage({ onNavigate }: PageProps) {
   const categories = useCategories();
   const settings = useSettings();
-  const available = isTauri();
+  const available = true; // 网页预览注入演示数据；APK(Tauri) 走真实后端
   const today = new Date();
   const todayStr = iso(today);
 

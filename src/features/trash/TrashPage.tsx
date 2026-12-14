@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Button, EmptyState, useToast } from "../../components";
-import { isTauri, listTrash, purgeEntry, restoreEntry } from "../../ipc/client";
+import { listTrash, purgeEntry, restoreEntry } from "../../ipc/client";
 import type { EntryDTO } from "../../ipc/types";
 import { labelOf, useCategories } from "../useCategories";
 import type { PageProps } from "../types";
@@ -19,7 +19,7 @@ export default function TrashPage({ onNavigate }: PageProps) {
   const categories = useCategories();
   const [items, setItems] = useState<EntryDTO[] | null>(null);
   const [pendingPurge, setPendingPurge] = useState<string | null>(null);
-  const available = isTauri();
+  const available = true; // 网页预览注入演示数据；APK(Tauri) 走真实后端
 
   const load = useCallback(() => {
     listTrash()

@@ -15,6 +15,15 @@
 }
 .sj-cl-today {
   flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--sj-accent-soft);
+  color: var(--sj-accent-ink);
+  font-weight: 600;
+}
+.sj-cl-today .sj-ic {
+  vertical-align: 0;
 }
 
 /* 两栏 */
@@ -22,7 +31,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) 360px;
   gap: 20px;
-  align-items: start;
+  align-items: stretch;
 }
 
 /* 日历卡片 */
@@ -131,12 +140,20 @@
 .sj-cl-grid {
   display: flex;
   flex-direction: column;
+  gap: 1px;
+  background: var(--sj-line);
+  border: 1px solid var(--sj-line);
+  border-radius: 12px;
+  overflow: hidden;
 }
 .sj-cl-row {
   display: grid;
   grid-template-columns: repeat(7, 1fr);
+  gap: 1px;
+  background: var(--sj-line);
 }
 .sj-cl-weekday {
+  background: var(--sj-raised);
   text-align: center;
   font-size: 12px;
   color: var(--sj-ink-3);
@@ -151,8 +168,11 @@
   justify-content: flex-start;
   gap: 6px;
   padding-top: 8px;
-  border-radius: 12px;
+  background: var(--sj-raised);
   color: var(--sj-ink);
+}
+.sj-cl-row > div[aria-hidden] {
+  background: var(--sj-raised);
 }
 .sj-cl-day:hover {
   background: var(--sj-surface-2);
@@ -175,10 +195,22 @@
   color: #fff;
   font-weight: 600;
 }
-.sj-cl-day .sj-dots {
-  display: inline-flex;
-  gap: 3px;
-  align-items: center;
+.sj-cl-day .sj-daydots,
+.sj-cl-weekday-dots .sj-daydots {
+  position: static;
+  left: auto;
+  bottom: auto;
+  justify-content: center;
+  gap: 4px;
+}
+.sj-cl-day .sj-daydot,
+.sj-cl-weekday-dots .sj-daydot {
+  width: 8px;
+  height: 8px;
+}
+.sj-cl-day .sj-daymedia {
+  width: 7px;
+  height: 7px;
 }
 
 /* 周视图 */
@@ -249,6 +281,7 @@
 }
 .sj-cl-stats-icon {
   display: inline-flex;
+  align-items: center;
   color: var(--sj-accent);
 }
 .sj-cl-stats-link {
@@ -265,10 +298,16 @@
 
 /* 右侧详情 */
 .sj-cl-detail {
-  position: sticky;
-  top: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
 }
 .sj-cl-detail-inner {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
   background: var(--sj-raised);
   border: 1px solid var(--sj-line);
   border-radius: 20px;
@@ -340,6 +379,7 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
+  flex: 1;
 }
 .sj-cl-entrycard {
   display: flex;
@@ -425,6 +465,7 @@
 }
 
 .sj-cl-seeall {
+  margin-top: auto;
   align-self: flex-end;
   display: inline-flex;
   align-items: center;

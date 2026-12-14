@@ -131,7 +131,7 @@ export default function TimelinePage({ onNavigate }: PageProps) {
   const cursorRef = useRef<Cursor>(null);
   const loadingRef = useRef(false);
   const listApi = useRef<VirtualListHandle | null>(null);
-  const available = isTauri();
+  const available = true; // 网页预览注入演示数据；APK(Tauri) 走真实后端
   const narrow = useMediaQuery("(max-width: 1100px)");
 
   const load = useCallback(

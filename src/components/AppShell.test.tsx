@@ -43,8 +43,8 @@ describe("AppShell", () => {
   });
 
   it("图标按钮具备可访问名称", () => {
-    // 首页与时光轴使用自己的页头，因此用其他视图验证通用顶栏。
-    const { getByLabelText, onToggleTheme } = renderShell("calendar");
+    // 首页/时光轴/日历使用各自页头，故用「搜索」视图验证通用顶栏。
+    const { getByLabelText, onToggleTheme } = renderShell("search");
     const themeBtn = getByLabelText("切换到深色");
     expect(themeBtn).toBeTruthy();
     fireEvent.click(themeBtn);
