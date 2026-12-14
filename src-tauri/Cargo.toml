@@ -44,10 +44,12 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "registry"] }
 
 # §5.8 / M4 邮箱云备份 Provider（用户显式开启后才会发起网络；默认关闭 = 零外联不变量仍由 network_allowed 单测固定）。
-# TLS 统一走 Windows Schannel（native-tls），避免 OpenSSL C 依赖；授权码存系统凭据管理器（keyring），绝不入配置/日志。
+# TLS 走平台原生（native-tls），授权码/口令存系统凭据管理器（keyring），绝不入配置/日志。
+# 移动端（安卓/iOS）不支持该邮箱通道（openssl 缺失、keyring 平台差异）→ 仅桌面端引入这些依赖，
+# provider.rs 用 cfg 门控；移动端改用「文件备份」。lettre 已随 SMTP 移除。
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 imap = "2"
 native-tls = "0.2"
-lettre = { version = "0.10", default-features = false, features = ["smtp-transport", "builder", "hostname", "native-tls"] }
 keyring = "2"
 
 [features]

@@ -385,6 +385,7 @@ pub fn clear_obj_index(conn: &rusqlite::Connection) -> Result<(), AppError> {
 // 凭据（keyring，授权码绝不入配置/日志）
 // ---------------------------------------------------------------------------
 
+#[cfg(not(target_os = "android"))]
 pub fn set_auth_code(email: &str, code: &str) -> Result<(), AppError> {
     let entry = keyring::Entry::new(KEYRING_SERVICE, email)
         .map_err(|e| AppError::Internal(format!("keyring entry: {e}")))?;
@@ -394,6 +395,7 @@ pub fn set_auth_code(email: &str, code: &str) -> Result<(), AppError> {
     Ok(())
 }
 
+#[cfg(not(target_os = "android"))]
 pub fn get_auth_code(email: &str) -> Result<Option<String>, AppError> {
     let entry = keyring::Entry::new(KEYRING_SERVICE, email)
         .map_err(|e| AppError::Internal(format!("keyring entry: {e}")))?;
@@ -404,10 +406,12 @@ pub fn get_auth_code(email: &str) -> Result<Option<String>, AppError> {
     }
 }
 
+#[cfg(not(target_os = "android"))]
 pub fn has_auth_code(email: &str) -> bool {
     matches!(get_auth_code(email), Ok(Some(_)))
 }
 
+#[cfg(not(target_os = "android"))]
 pub fn clear_auth_code(email: &str) -> Result<(), AppError> {
     let entry = keyring::Entry::new(KEYRING_SERVICE, email)
         .map_err(|e| AppError::Internal(format!("keyring entry: {e}")))?;
@@ -418,9 +422,11 @@ pub fn clear_auth_code(email: &str) -> Result<(), AppError> {
 }
 
 /// 持久模式下备份口令在 keyring 中的账号名（与授权码分开存放）。
+#[cfg(not(target_os = "android"))]
 const PW_ACCOUNT: &str = "backup-password";
 
 /// 保存备份口令到系统安全区（持久模式）。
+#[cfg(not(target_os = "android"))]
 pub fn set_backup_password(pw: &str) -> Result<(), AppError> {
     let entry = keyring::Entry::new(KEYRING_SERVICE, PW_ACCOUNT)
         .map_err(|e| AppError::Internal(format!("keyring entry: {e}")))?;
@@ -431,6 +437,7 @@ pub fn set_backup_password(pw: &str) -> Result<(), AppError> {
 }
 
 /// 从系统安全区读取备份口令（持久模式）；无则 None。
+#[cfg(not(target_os = "android"))]
 pub fn get_backup_password() -> Result<Option<String>, AppError> {
     let entry = keyring::Entry::new(KEYRING_SERVICE, PW_ACCOUNT)
         .map_err(|e| AppError::Internal(format!("keyring entry: {e}")))?;
@@ -443,11 +450,13 @@ pub fn get_backup_password() -> Result<Option<String>, AppError> {
 }
 
 /// 是否已在安全区保存备份口令。
+#[cfg(not(target_os = "android"))]
 pub fn has_backup_password() -> bool {
     matches!(get_backup_password(), Ok(Some(_)))
 }
 
 /// 清除安全区中的备份口令（切换到一次性模式时调用）。
+#[cfg(not(target_os = "android"))]
 pub fn clear_backup_password() -> Result<(), AppError> {
     let entry = keyring::Entry::new(KEYRING_SERVICE, PW_ACCOUNT)
         .map_err(|e| AppError::Internal(format!("keyring entry: {e}")))?;
@@ -458,9 +467,11 @@ pub fn clear_backup_password() -> Result<(), AppError> {
 }
 
 /// 云端配置镜像账号（存非机密元数据，供卸载重装后自动恢复配置）。
+#[cfg(not(target_os = "android"))]
 const CFG_ACCOUNT: &str = "config";
 
 /// 把云端配置镜像到系统安全区（Windows 凭据管理器不随应用卸载清除）。
+#[cfg(not(target_os = "android"))]
 pub fn save_config_mirror(cfg: &BackupConfig) {
     if let Ok(json) = serde_json::to_string(cfg) {
         if let Ok(entry) = keyring::Entry::new(KEYRING_SERVICE, CFG_ACCOUNT) {
@@ -470,6 +481,7 @@ pub fn save_config_mirror(cfg: &BackupConfig) {
 }
 
 /// 读取镜像配置（无/损坏返回 None）。
+#[cfg(not(target_os = "android"))]
 pub fn load_config_mirror() -> Option<BackupConfig> {
     let entry = keyring::Entry::new(KEYRING_SERVICE, CFG_ACCOUNT).ok()?;
     let json = entry.get_password().ok()?;
@@ -482,16 +494,25 @@ pub fn resolve_password(provided: &str) -> Result<String, AppError> {
     if !provided.is_empty() {
         return Ok(provided.to_string());
     }
-    get_backup_password()?
-        .ok_or_else(|| AppError::Validation("尚未设置备份口令，请先在「安全与加密」中设置"))
+    #[cfg(not(target_os = "android"))]
+    {
+        get_backup_password()?
+            .ok_or_else(|| AppError::Validation("尚未设置备份口令，请先在「安全与加密」中设置"))
+    }
+    #[cfg(target_os = "android")]
+    {
+        Err(AppError::Validation("请输入本次备份口令"))
+    }
 }
 
 // ---------------------------------------------------------------------------
 // 网络 I/O（IMAP / SMTP）——仅在 network_allowed 且用户填了授权码时执行
 // ---------------------------------------------------------------------------
 
+#[cfg(not(target_os = "android"))]
 type ImapSession = imap::Session<native_tls::TlsStream<std::net::TcpStream>>;
 
+#[cfg(not(target_os = "android"))]
 fn require_net(cfg: &BackupConfig) -> Result<(), AppError> {
     if !cfg.enabled {
         return Err(AppError::Validation(
@@ -507,6 +528,7 @@ fn require_net(cfg: &BackupConfig) -> Result<(), AppError> {
     Ok(())
 }
 
+#[cfg(not(target_os = "android"))]
 fn imap_login(cfg: &BackupConfig, auth: &str) -> Result<ImapSession, AppError> {
     let tls = native_tls::TlsConnector::new()
         .map_err(|e| AppError::NetworkMsg(format!("无法初始化安全连接(TLS)：{e}")))?;
@@ -529,6 +551,7 @@ fn imap_login(cfg: &BackupConfig, auth: &str) -> Result<ImapSession, AppError> {
 }
 
 /// 确保专用文件夹存在（已存在则忽略），并 SELECT 之。
+#[cfg(not(target_os = "android"))]
 fn ensure_folder(sess: &mut ImapSession, folder: &str) -> Result<(), AppError> {
     // 先尝试直接选择；不存在则创建后再选。文件夹名建议用 ASCII（如 PureNote），
     // 中文邮箱名需 modified-UTF-7，部分服务器（含 QQ）会拒绝导致“文件夹不存在”。
@@ -666,6 +689,7 @@ pub struct TransmitReport {
 
 /// 增量上传：枚举成员 → 只上传未存在的对象 → 上传清单 → 保留策略。
 /// `known`＝本地已上传对象 hash 集合；返回回执 + 本次新增 hash（供上层持久化索引）。
+#[cfg(not(target_os = "android"))]
 pub fn upload_incremental(
     cfg: &BackupConfig,
     auth: &str,
@@ -749,6 +773,7 @@ pub fn upload_incremental(
 }
 
 /// header-only 抓取里没有 base64 正文；构造一个「仅 Subject」可被 decode_message 解析的伪消息。
+#[cfg(not(target_os = "android"))]
 fn raw_with_stub(header_bytes: &[u8]) -> Vec<u8> {
     let mut v = header_bytes.to_vec();
     v.extend_from_slice(b"\r\n\r\n");
@@ -756,12 +781,14 @@ fn raw_with_stub(header_bytes: &[u8]) -> Vec<u8> {
 }
 
 /// 云端索引：清单 (uid, snapshotId, date) 与 对象 hash → 分片 uid 列表。
+#[cfg(not(target_os = "android"))]
 struct CloudIndex {
     manifests: Vec<(u32, String, i64)>,
     objects: std::collections::HashMap<String, Vec<u32>>,
 }
 
 /// 取一封邮件完整正文，解码为 (subject, body)。
+#[cfg(not(target_os = "android"))]
 fn fetch_body(client: &mut ImapSession, uid: u32) -> Option<(String, Vec<u8>)> {
     let fetches = client
         .uid_fetch(uid.to_string().as_str(), "(BODY.PEEK[])")
@@ -775,6 +802,7 @@ fn fetch_body(client: &mut ImapSession, uid: u32) -> Option<(String, Vec<u8>)> {
 }
 
 /// 取某 uid 的清单正文并解析（校验其 snapshotId 匹配）。
+#[cfg(not(target_os = "android"))]
 fn fetch_manifest(
     client: &mut ImapSession,
     uid: u32,
@@ -790,6 +818,7 @@ fn fetch_manifest(
 
 /// 一次扫描建立云端索引：`uid_search("ALL")` + 逐封抓 header 分类。
 /// 不使用 QQ 不可靠的 SUBJECT 搜索——这是「能上传却列不到备份」的根因。
+#[cfg(not(target_os = "android"))]
 fn scan_index(client: &mut ImapSession, prefix: &str) -> Result<CloudIndex, AppError> {
     let uids: Vec<u32> = client
         .uid_search("ALL")
@@ -821,6 +850,7 @@ fn scan_index(client: &mut ImapSession, prefix: &str) -> Result<CloudIndex, AppE
 }
 
 /// 列出远端快照（读清单 + 判定对象完整性），按日期新→旧。
+#[cfg(not(target_os = "android"))]
 pub fn list_remote(cfg: &BackupConfig, auth: &str) -> Result<Vec<RemoteSnapshot>, AppError> {
     require_net(cfg)?;
     let mut client = imap_login(cfg, auth)?;
@@ -854,6 +884,7 @@ pub fn list_remote(cfg: &BackupConfig, auth: &str) -> Result<Vec<RemoteSnapshot>
 }
 
 /// 下载指定快照：扫描索引 → 取清单 → 按 UID 取回全部对象 → 重建 ZIP 字节。
+#[cfg(not(target_os = "android"))]
 pub fn fetch_bundle(
     cfg: &BackupConfig,
     auth: &str,
@@ -897,6 +928,7 @@ pub fn fetch_bundle(
 }
 
 /// 删除指定快照的清单，并回收不再被引用的孤儿对象。返回删除的邮件数。
+#[cfg(not(target_os = "android"))]
 pub fn delete_remote(cfg: &BackupConfig, auth: &str, snapshot_id: &str) -> Result<usize, AppError> {
     require_net(cfg)?;
     let mut client = imap_login(cfg, auth)?;
@@ -943,11 +975,13 @@ pub fn delete_remote(cfg: &BackupConfig, auth: &str, snapshot_id: &str) -> Resul
 }
 
 /// 应用保留策略：删除超出 keep_snapshots 的旧快照（含 GC）。
+#[cfg(not(target_os = "android"))]
 pub fn apply_retention(cfg: &BackupConfig, auth: &str) -> Result<usize, AppError> {
     prune_remote(cfg, auth, cfg.keep_snapshots)
 }
 
 /// 清理旧快照：只保留最新 `keep` 份，删除其余（含 GC）。返回删除的邮件数。
+#[cfg(not(target_os = "android"))]
 pub fn prune_remote(cfg: &BackupConfig, auth: &str, keep: usize) -> Result<usize, AppError> {
     require_net(cfg)?;
     let snaps = list_remote(cfg, auth)?;
@@ -960,6 +994,7 @@ pub fn prune_remote(cfg: &BackupConfig, auth: &str, keep: usize) -> Result<usize
 }
 
 /// 彻底清理：删除本文件夹内所有本应用备份邮件（清单 + 对象），返回删除数。
+#[cfg(not(target_os = "android"))]
 pub fn prune_all_remote(cfg: &BackupConfig, auth: &str) -> Result<usize, AppError> {
     require_net(cfg)?;
     let mut client = imap_login(cfg, auth)?;
@@ -987,6 +1022,7 @@ pub fn prune_all_remote(cfg: &BackupConfig, auth: &str) -> Result<usize, AppErro
 }
 
 /// 连接自检：登录 + 打开/创建文件夹。
+#[cfg(not(target_os = "android"))]
 pub fn test_connection(cfg: &BackupConfig, auth: &str) -> Result<(), AppError> {
     require_net(cfg)?;
     let mut client = imap_login(cfg, auth)?;
@@ -994,6 +1030,88 @@ pub fn test_connection(cfg: &BackupConfig, auth: &str) -> Result<(), AppError> {
     let _ = client.logout();
     Ok(())
 }
+
+// ---------------------------------------------------------------------------
+// 移动端（安卓）：邮箱云备份不可用（无 OpenSSL/keyring 平台差异），提供同名 stub，
+// 命令层据此返回可操作提示；移动端改用「文件备份」。
+// ---------------------------------------------------------------------------
+#[cfg(target_os = "android")]
+mod cloud_stub {
+    use super::*;
+
+    fn unsupported<T>() -> Result<T, AppError> {
+        Err(AppError::Validation(
+            "移动端暂不支持邮箱云备份，请在「备份与云存储」使用文件备份（导出/导入）",
+        ))
+    }
+
+    pub fn set_auth_code(_email: &str, _code: &str) -> Result<(), AppError> {
+        unsupported()
+    }
+    pub fn get_auth_code(_email: &str) -> Result<Option<String>, AppError> {
+        Ok(None)
+    }
+    pub fn has_auth_code(_email: &str) -> bool {
+        false
+    }
+    pub fn clear_auth_code(_email: &str) -> Result<(), AppError> {
+        Ok(())
+    }
+    pub fn set_backup_password(_pw: &str) -> Result<(), AppError> {
+        unsupported()
+    }
+    pub fn get_backup_password() -> Result<Option<String>, AppError> {
+        Ok(None)
+    }
+    pub fn has_backup_password() -> bool {
+        false
+    }
+    pub fn clear_backup_password() -> Result<(), AppError> {
+        Ok(())
+    }
+    pub fn save_config_mirror(_cfg: &BackupConfig) {}
+    pub fn load_config_mirror() -> Option<BackupConfig> {
+        None
+    }
+    #[allow(clippy::unused_self, unused_variables, clippy::needless_pass_by_value)]
+    pub fn upload_incremental(
+        cfg: &BackupConfig,
+        auth: &str,
+        bundle: &[u8],
+        known: &std::collections::HashSet<String>,
+        on_progress: impl FnMut(usize, usize),
+    ) -> Result<(TransmitReport, Vec<String>), AppError> {
+        unsupported()
+    }
+    pub fn list_remote(_cfg: &BackupConfig, _auth: &str) -> Result<Vec<RemoteSnapshot>, AppError> {
+        unsupported()
+    }
+    pub fn fetch_bundle(
+        _cfg: &BackupConfig,
+        _auth: &str,
+        _snapshot_id: &str,
+    ) -> Result<Vec<u8>, AppError> {
+        unsupported()
+    }
+    pub fn delete_remote(
+        _cfg: &BackupConfig,
+        _auth: &str,
+        _snapshot_id: &str,
+    ) -> Result<usize, AppError> {
+        unsupported()
+    }
+    pub fn prune_remote(_cfg: &BackupConfig, _auth: &str, _keep: usize) -> Result<usize, AppError> {
+        unsupported()
+    }
+    pub fn prune_all_remote(_cfg: &BackupConfig, _auth: &str) -> Result<usize, AppError> {
+        unsupported()
+    }
+    pub fn test_connection(_cfg: &BackupConfig, _auth: &str) -> Result<(), AppError> {
+        unsupported()
+    }
+}
+#[cfg(target_os = "android")]
+pub use cloud_stub::*;
 
 #[cfg(test)]
 mod tests {
