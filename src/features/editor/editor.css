@@ -1086,6 +1086,11 @@
 @media (max-width: 860px) {
   .sj-ed-head {
     gap: 18px;
+    flex-wrap: wrap;
+  }
+  .sj-ed-actions {
+    flex-wrap: wrap;
+    justify-content: flex-start;
   }
   .sj-ed-weather {
     display: none;
@@ -1150,7 +1155,8 @@
   .sj-ed-actions {
     margin-left: 0;
     width: 100%;
-    justify-content: flex-end;
+    justify-content: flex-start;
+    flex-wrap: wrap;
     gap: 8px;
   }
   .sj-ed-optional,
