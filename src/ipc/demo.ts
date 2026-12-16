@@ -7,7 +7,10 @@ import type {
   CalendarEntryDTO,
   CategoryCountDTO,
   EntryDTO,
+  MemoCategoryDTO,
+  MemoDTO,
   MonthStatsDTO,
+  SaveMemoInputDTO,
   SearchFilterDTO,
   SearchResultDTO,
   TimelineEntryDTO,
@@ -104,6 +107,7 @@ function buildDay(
     dots: dots.slice(0, 3),
     extra: Math.max(0, dots.length - 3),
     hasMedia,
+    categoryKeys: dots.map((d) => d.key),
     entries: entries.slice(0, maxEntries),
   };
 }
@@ -303,4 +307,185 @@ export function demoGetEntryByDate(_date: string, _categoryKey: string): EntryDT
 
 export function demoListConflicts(): EntryDTO[] {
   return [];
+}
+
+// ---------- 备忘录（网页预览假数据） ----------
+
+function memoDoc(text: string): string {
+  return JSON.stringify({
+    type: "doc",
+    content: text
+      ? [{ type: "paragraph", content: [{ type: "text", text }] }]
+      : [{ type: "paragraph" }],
+  });
+}
+
+const MEMO_CATS: MemoCategoryDTO[] = [
+  { key: "life", label: "生活", color: "var(--sj-cat-life)", sortOrder: 0 },
+  { key: "work", label: "工作", color: "var(--sj-cat-work)", sortOrder: 1 },
+];
+
+let memoSeq = 0;
+let memoCache: MemoDTO[] | null = null;
+function baseMemos(): MemoDTO[] {
+  const now = Date.now();
+  const mk = (
+    id: string,
+    title: string,
+    text: string,
+    categoryKey: string | null,
+    minsAgo: number,
+    extra?: Partial<MemoDTO>,
+  ): MemoDTO => ({
+    id,
+    title,
+    bodyJson: memoDoc(text),
+    plainText: text,
+    categoryKey,
+    tasksJson: "[]",
+    fav: false,
+    pin: false,
+    freq: "none",
+    fdays: null,
+    fmdates: null,
+    ftime: null,
+    deadline: null,
+    done: false,
+    doneAt: null,
+    revision: 1,
+    deletedAt: null,
+    createdAt: now - minsAgo * 60000,
+    updatedAt: now - minsAgo * 60000,
+    ...extra,
+  });
+  return [
+    mk("demo-memo-1", "买菜清单", "牛奶、鸡蛋、青菜、三文鱼", "life", 12, {
+      pin: true,
+      deadline: now + 6 * 3_600_000,
+      tasksJson: JSON.stringify([
+        { id: "t1", text: "牛奶", done: true },
+        { id: "t2", text: "鸡蛋", done: false },
+        { id: "t3", text: "三文鱼", done: false },
+      ]),
+    }),
+    mk("demo-memo-2", "产品灵感", "把日记时间线做成可折叠的月份分组，减少纵向滚动。", "work", 60, {
+      fav: true,
+    }),
+    mk("demo-memo-3", "每周复盘", "本周完成了移植备忘录，下周继续打磨交互。", "work", 180, {
+      freq: "custom",
+      fdays: "5",
+      ftime: 17 * 60,
+      deadline: now - 2 * 86_400_000,
+    }),
+    mk("demo-memo-4", "临时便签", "记得给绿植浇水。", null, 400, {
+      done: true,
+      doneAt: now - 3_600_000,
+    }),
+  ];
+}
+function memos(): MemoDTO[] {
+  if (!memoCache) memoCache = baseMemos();
+  return memoCache;
+}
+
+export function demoMemoCategories(): MemoCategoryDTO[] {
+  return MEMO_CATS.map((c) => ({ ...c }));
+}
+
+export function demoListMemos(view: string, category?: string | null, query?: string | null): MemoDTO[] {
+  let list = memos();
+  if (view === "trash") list = list.filter((m) => m.deletedAt !== null);
+  else list = list.filter((m) => m.deletedAt === null);
+  if (view === "fav") list = list.filter((m) => m.fav);
+  if (view === "recurring") list = list.filter((m) => m.freq !== "none");
+  if (category) list = list.filter((m) => m.categoryKey === category);
+  if (query) {
+    const q = query.toLowerCase();
+    list = list.filter(
+      (m) => m.plainText.toLowerCase().includes(q) || (m.title ?? "").toLowerCase().includes(q),
+    );
+  }
+  return list
+    .slice()
+    .sort((a, b) => Number(b.pin) - Number(a.pin) || b.updatedAt - a.updatedAt)
+    .map((m) => ({ ...m }));
+}
+
+export function demoCreateMemo(category?: string | null): MemoDTO {
+  const now = Date.now();
+  const memo: MemoDTO = {
+    id: `demo-memo-${++memoSeq}-${now}`,
+    title: null,
+    bodyJson: memoDoc(""),
+    plainText: "",
+    categoryKey: category ?? null,
+    tasksJson: "[]",
+    fav: false,
+    pin: false,
+    freq: "none",
+    fdays: null,
+    fmdates: null,
+    ftime: null,
+    deadline: null,
+    done: false,
+    doneAt: null,
+    revision: 1,
+    deletedAt: null,
+    createdAt: now,
+    updatedAt: now,
+  };
+  memos().unshift(memo);
+  return { ...memo };
+}
+
+export function demoSaveMemo(input: SaveMemoInputDTO): MemoDTO {
+  const list = memos();
+  const now = Date.now();
+  if (input.id) {
+    const idx = list.findIndex((m) => m.id === input.id);
+    if (idx >= 0) {
+      const prev = list[idx] as MemoDTO;
+      const next: MemoDTO = {
+        ...prev,
+        title: input.title ?? null,
+        bodyJson: input.bodyJson,
+        plainText: input.plainText,
+        categoryKey: input.categoryKey ?? null,
+        tasksJson: input.tasksJson ?? prev.tasksJson,
+        fav: input.fav ?? prev.fav,
+        pin: input.pin ?? prev.pin,
+        freq: (input.freq as MemoDTO["freq"]) ?? prev.freq,
+        fdays: input.fdays ?? prev.fdays,
+        fmdates: input.fmdates ?? prev.fmdates,
+        ftime: input.ftime ?? prev.ftime,
+        deadline: input.deadline ?? prev.deadline,
+        done: input.done ?? prev.done,
+        revision: prev.revision + 1,
+        updatedAt: now,
+      };
+      list[idx] = next;
+      return { ...next };
+    }
+  }
+  return demoCreateMemo(input.categoryKey);
+}
+
+export function demoDeleteMemo(id: string): Promise<void> {
+  const list = memos();
+  const m = list.find((x) => x.id === id);
+  if (m) m.deletedAt = Date.now();
+  return Promise.resolve();
+}
+
+export function demoSetMemoDone(id: string, done: boolean): MemoDTO {
+  const list = memos();
+  const m = list.find((x) => x.id === id);
+  if (!m) throw new Error("memo not found");
+  const now = Date.now();
+  // 纯切换（与原软件 toggleDone 一致）；周期任务的“下次自动恢复”由前端 effectiveDone 计算，不改 deadline。
+  m.done = done;
+  m.doneAt = done ? now : null;
+  m.revision += 1;
+  m.updatedAt = now;
+  return { ...m };
 }

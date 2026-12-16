@@ -309,3 +309,43 @@ describe("拖拽 / 粘贴图片", () => {
     ctrl.destroy();
   });
 });
+
+describe("内联可勾选清单（备忘录子任务）", () => {
+  it("schema 含 task_list / task_item", () => {
+    expect(N("task_list")).toBeTruthy();
+    expect(N("task_item")).toBeTruthy();
+  });
+
+  it("toggleTaskList 把当前段落包成 task_list > task_item", () => {
+    const { ctrl } = mount();
+    ctrl.toggleTaskList();
+    const doc = ctrl.view.state.doc;
+    expect(doc.child(0).type.name).toBe("task_list");
+    expect(doc.child(0).child(0).type.name).toBe("task_item");
+    ctrl.destroy();
+  });
+
+  it("task_item 的 checked 属性 JSON 往返一致", () => {
+    const json = {
+      type: "doc",
+      content: [
+        {
+          type: "task_list",
+          content: [
+            {
+              type: "task_item",
+              attrs: { checked: true },
+              content: [{ type: "paragraph", content: [{ type: "text", text: "买牛奶" }] }],
+            },
+          ],
+        },
+      ],
+    };
+    const doc = docFromJson(JSON.stringify(json));
+    const item = doc.child(0).child(0);
+    expect(item.type.name).toBe("task_item");
+    expect(item.attrs.checked).toBe(true);
+    const round = JSON.parse(JSON.stringify(doc.toJSON()));
+    expect(round.content[0].content[0].attrs.checked).toBe(true);
+  });
+});

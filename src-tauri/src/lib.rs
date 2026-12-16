@@ -47,6 +47,8 @@ pub fn run() {
             app.manage(db);
             // S6：清理上次恢复可能遗留的明文 staging 文件。
             let _ = backup::cleanup_staging(&data_dir.join("staging"));
+            // 移动端云凭据文件存储目录（桌面端使用系统 keyring，此目录不使用）。
+            backup::provider::init_cloud_store(data_dir.join("cloudstore"));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -83,10 +85,27 @@ pub fn run() {
             commands::import_image,
             commands::import_image_bytes,
             commands::get_media,
+            commands::read_media_bytes,
+            commands::read_media_bytes_at,
             commands::delete_media,
             commands::restore_media,
             commands::link_media,
             commands::gc_media,
+            commands::list_memo_categories,
+            commands::add_memo_category,
+            commands::delete_memo_category,
+            commands::rename_memo_category,
+            commands::list_memos,
+            commands::get_memo,
+            commands::create_memo,
+            commands::save_memo,
+            commands::set_memo_fav,
+            commands::set_memo_pin,
+            commands::set_memo_done,
+            commands::delete_memo,
+            commands::restore_memo,
+            commands::purge_memo,
+            commands::search_memos,
             commands::pick_export_path,
             commands::pick_import_path,
             commands::export_bundle,
@@ -117,6 +136,7 @@ pub fn run() {
             commands::cloud_backup,
             commands::cloud_list,
             commands::cloud_fetch,
+            commands::cloud_full_restore,
             commands::cloud_delete,
             commands::cloud_prune,
             commands::cloud_prune_all,

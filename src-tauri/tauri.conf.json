@@ -15,18 +15,18 @@
         "title": "素笺",
         "width": 1180,
         "height": 760,
-        "minWidth": 720,
-        "minHeight": 520,
+      "minWidth": 1160,
+      "minHeight": 600,
         "resizable": true,
         "center": true,
         "dragDropEnabled": false,
         "decorations": false,
         "transparent": true,
-        "shadow": true
+        "shadow": false
       }
     ],
     "security": {
-      "csp": "default-src 'self'; img-src 'self' data: blob: asset: http://asset.localhost; media-src 'self' blob: asset: http://asset.localhost; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost asset: http://asset.localhost blob: data: https://api.open-meteo.com https://geocoding-api.open-meteo.com",
+      "csp": "default-src 'self'; img-src 'self' data: blob: asset: http://asset.localhost https://asset.localhost; media-src 'self' blob: asset: http://asset.localhost https://asset.localhost; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost asset: http://asset.localhost https://asset.localhost blob: data: https://api.open-meteo.com https://geocoding-api.open-meteo.com",
       "assetProtocol": {
         "enable": true,
         "scope": ["$APPDATA/media/**"]

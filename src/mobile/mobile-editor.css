@@ -1,0 +1,329 @@
+/* 移动端编辑器布局 */
+.sj-m-editor {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--sj-canvas);
+}
+.sj-m-ed-bar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: nowrap;
+  gap: 8px;
+  padding: 10px 14px;
+  background: var(--sj-surface);
+  border-bottom: 1px solid var(--sj-line);
+}
+.sj-m-ed-date {
+  flex: 0 0 auto;
+}
+.sj-m-ed-right {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.sj-m-ed-date {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.sj-m-ed-arrow {
+  width: 38px;
+  height: 38px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--sj-ink-2);
+  border-radius: 10px;
+}
+.sj-m-ed-arrow:active {
+  background: var(--sj-surface-2);
+}
+.sj-m-ed-datebtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 38px;
+  padding: 0 10px;
+  border-radius: 10px;
+  color: var(--sj-ink);
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+.sj-m-ed-datebtn:active {
+  background: var(--sj-surface-2);
+}
+.sj-m-ed-datebtn svg {
+  color: var(--sj-ink-3);
+}
+.sj-m-ed-cat {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  background: var(--sj-surface-2);
+  border-radius: 999px;
+  color: var(--sj-ink);
+  min-width: 0;
+  max-width: 46vw;
+}
+.sj-m-ed-catname {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: clamp(11px, 3.4vw, 14px);
+}
+.sj-m-ed-has {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-style: normal;
+  font-size: 12px;
+  color: var(--sj-accent-ink);
+  margin-left: 2px;
+}
+.sj-m-ed-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.sj-m-ed-save {
+  flex: 0 0 auto;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  background: var(--sj-surface-2);
+  color: var(--sj-ink-2);
+}
+.sj-m-ed-save[data-state="dirty"] {
+  background: var(--sj-accent);
+  color: #fff;
+}
+.sj-m-ed-save[data-state="error"] {
+  background: var(--sj-danger);
+  color: #fff;
+}
+.sj-m-ed-save[data-state="saving"] {
+  opacity: 0.7;
+}
+.sj-m-ed-save:disabled {
+  opacity: 0.5;
+}
+.sj-m-ed-main {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  background: var(--sj-canvas);
+}
+/* 编辑器内核在移动端全宽、去掉桌面居中限宽，并改为单一滚动容器（修复长图无法滚到底）。 */
+.sj-m-ed-main .sj-editor {
+  max-width: 100%;
+  width: 100%;
+  height: auto;
+  min-height: 100%;
+}
+.sj-m-ed-main .sj-ed-scroll {
+  flex: none;
+  height: auto;
+  min-height: 100%;
+  overflow: visible;
+  overscroll-behavior: auto;
+}
+.sj-m-ed-main .sj-ed-article {
+  min-height: auto;
+  padding-bottom: 20px;
+}
+
+.sj-m-catlist {
+  display: flex;
+  flex-direction: column;
+}
+.sj-m-catopt {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 12px 4px;
+  border-bottom: 1px solid var(--sj-line);
+  color: var(--sj-ink);
+  text-align: left;
+}
+.sj-m-catopt:last-child {
+  border-bottom: none;
+}
+.sj-m-catopt.is-active {
+  color: var(--sj-accent);
+  font-weight: 600;
+}
+
+/* 移动端底部工具栏（键盘上方）：上下分割线内含两个胶囊——可滑动工具胶囊 + 固定保存胶囊 */
+.sj-m-tools {
+  flex: 0 0 auto;
+  background: var(--sj-surface);
+  border-top: 1px solid var(--sj-line);
+  border-bottom: 1px solid var(--sj-line);
+  padding: 8px 10px;
+}
+.sj-m-tools-inner {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+.sj-m-tools-scroll {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  gap: 2px;
+  overflow-x: auto;
+  background: var(--sj-surface-2);
+  border-radius: 999px;
+  padding: 4px 6px;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+.sj-m-tools-scroll::-webkit-scrollbar {
+  display: none;
+}
+.sj-m-save-pill {
+  flex: 0 0 76px;
+  width: 76px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  font-weight: 600;
+  background: var(--sj-accent);
+  color: #fff;
+}
+.sj-m-save-pill[data-state="idle"],
+.sj-m-save-pill[data-state="saved"] {
+  background: var(--sj-surface-2);
+  color: var(--sj-ink-3);
+}
+.sj-m-save-pill[data-state="saving"] {
+  opacity: 0.7;
+}
+.sj-m-save-pill[data-state="error"] {
+  background: var(--sj-danger);
+  color: #fff;
+}
+.sj-m-tool--danger {
+  color: var(--sj-danger);
+}
+.sj-m-tool {
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--sj-ink-2);
+  border-radius: 12px;
+}
+.sj-m-tool:active {
+  background: var(--sj-surface-2);
+  color: var(--sj-ink);
+}
+.sj-m-tool-text {
+  font-size: 15px;
+  font-weight: 600;
+}
+/* 长按工具提示 */
+.sj-m-tip {
+  position: fixed;
+  transform: translate(-50%, -100%);
+  background: rgba(20, 18, 14, 0.9);
+  color: #fff;
+  font-size: 13px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  pointer-events: none;
+  z-index: 90;
+  white-space: nowrap;
+}
+/* 移动端隐藏选区浮动气泡，统一用底部工具栏 */
+.sj-m-editor .sj-bubble {
+  display: none;
+}
+
+/* 日期选择月历 */
+.sj-mdp {
+  display: flex;
+  flex-direction: column;
+}
+.sj-mdp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+.sj-mdp-head > button {
+  width: 38px;
+  height: 38px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--sj-ink-2);
+  border-radius: 10px;
+}
+.sj-mdp-head > button:active {
+  background: var(--sj-surface-2);
+}
+.sj-mdp-head strong {
+  font-size: 16px;
+  font-family: var(--sj-font-title);
+  color: var(--sj-ink);
+}
+.sj-mdp-week,
+.sj-mdp-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+}
+.sj-mdp-week {
+  text-align: center;
+  font-size: 12px;
+  color: var(--sj-ink-3);
+  padding: 4px 0 8px;
+}
+.sj-mdp-cell {
+  aspect-ratio: 1 / 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+  color: var(--sj-ink);
+  border-radius: 999px;
+  margin: 2px;
+}
+.sj-mdp-cell.is-empty {
+  pointer-events: none;
+}
+.sj-mdp-cell:active {
+  background: var(--sj-surface-2);
+}
+.sj-mdp-cell.is-today {
+  color: var(--sj-accent);
+  font-weight: 600;
+}
+.sj-mdp-cell.is-sel {
+  background: var(--sj-accent);
+  color: #fff;
+  font-weight: 600;
+}
+.sj-mdp-today {
+  align-self: center;
+  margin-top: 12px;
+  padding: 10px 22px;
+  border-radius: 999px;
+  background: var(--sj-accent-soft);
+  color: var(--sj-accent-ink);
+  font-size: 14px;
+  font-weight: 600;
+}

@@ -7,6 +7,8 @@ export interface Route {
   date?: string;
   category?: string;
   entryId?: string;
+  /** 移动端「我的」分栏入口：appearance / backup / lock。 */
+  section?: string;
 }
 
 /** 页面骨架共享入参。`themeMode`/`onThemeMode` 让设置页的主题项成为真实功能。 */

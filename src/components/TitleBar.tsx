@@ -3,8 +3,8 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { isTauri } from "../ipc/client";
 import "./TitleBar.css";
 
-type ResizeDir =
-  "top" | "bottom" | "left" | "right" | "top-left" | "top-right" | "bottom-left" | "bottom-right";
+/** Tauri startResizeDragging 的方向值（Rust 侧按枚举名反序列化，必须使用帕斯卡命名）。 */
+type ResizeDir = "North" | "South" | "East" | "West" | "NorthEast" | "NorthWest" | "SouthEast" | "SouthWest";
 
 /** 跟踪窗口最大化状态（非 Tauri 环境恒为 false）。 */
 function useMaximized(): boolean {
@@ -35,8 +35,8 @@ function useMaximized(): boolean {
   return max;
 }
 
-/** 无边框窗口的自绘标题栏：拖拽 + 双击最大化 + 最小/最大/关闭 + 8 向缩放手柄。
- *  背景与内容同色、无分隔线，避免顶部出现「凸出的线」。 */
+/** 无边框窗口的自绘标题栏（覆盖在内容顶部）：拖拽 + 双击最大化 + 窗口按钮 + 8 向缩放手柄。
+ *  透明背景、不占布局高度、不显示应用名，避免顶部出现「凸出的线」和重复品牌。 */
 function TitleBar({ max }: { max: boolean }) {
   const act = (fn: (w: ReturnType<typeof getCurrentWindow>) => Promise<unknown>) => {
     if (!isTauri()) return;
@@ -51,7 +51,7 @@ function TitleBar({ max }: { max: boolean }) {
     e.preventDefault();
     try {
       getCurrentWindow()
-        .startResizeDragging(dir as never)
+        .startResizeDragging(dir)
         .catch(() => {});
     } catch {
       /* ignore */
@@ -59,88 +59,86 @@ function TitleBar({ max }: { max: boolean }) {
   };
 
   return (
-    <div
-      className="sj-titlebar"
-      data-tauri-drag-region
-      onDoubleClick={() => act((w) => w.toggleMaximize())}
-    >
-      <span className="sj-titlebar-brand" data-tauri-drag-region>
-        素笺
-      </span>
-      <span className="sj-titlebar-fill" data-tauri-drag-region />
-      <div className="sj-titlebar-actions">
-        <button
-          type="button"
-          className="sj-tb-btn"
-          aria-label="最小化"
-          title="最小化"
-          onClick={() => act((w) => w.minimize())}
-        >
-          <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
-            <path d="M2.5 6h7" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
-          </svg>
-        </button>
-        <button
-          type="button"
-          className="sj-tb-btn"
-          aria-label={max ? "还原" : "最大化"}
-          title={max ? "还原" : "最大化"}
-          onClick={() => act((w) => w.toggleMaximize())}
-        >
-          {max ? (
+    <>
+      <div
+        className="sj-titlebar"
+        onDoubleClick={() => act((w) => w.toggleMaximize())}
+      >
+        <span className="sj-titlebar-fill" data-tauri-drag-region />
+        <div className="sj-titlebar-actions" onDoubleClick={(e) => e.stopPropagation()}>
+          <button
+            type="button"
+            className="sj-tb-btn"
+            aria-label="最小化"
+            title="最小化"
+            onClick={() => act((w) => w.minimize())}
+          >
+            <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+              <path d="M2.5 6h7" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            className="sj-tb-btn"
+            aria-label={max ? "还原" : "最大化"}
+            title={max ? "还原" : "最大化"}
+            onClick={() => act((w) => w.toggleMaximize())}
+          >
+            {max ? (
+              <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+                <path
+                  d="M4 2.5h5.5V8M2.5 4H8v5.5H2.5z"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.2"
+                  strokeLinejoin="round"
+                  strokeLinecap="round"
+                />
+              </svg>
+            ) : (
+              <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+                <rect
+                  x="2.5"
+                  y="2.5"
+                  width="7"
+                  height="7"
+                  rx="1"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.2"
+                />
+              </svg>
+            )}
+          </button>
+          <button
+            type="button"
+            className="sj-tb-btn sj-tb-close"
+            aria-label="关闭"
+            title="关闭"
+            onClick={() => act((w) => w.close())}
+          >
             <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
               <path
-                d="M4 2.5h5.5V8M2.5 4H8v5.5H2.5z"
-                fill="none"
+                d="M3 3l6 6M9 3l-6 6"
                 stroke="currentColor"
                 strokeWidth="1.2"
-                strokeLinejoin="round"
                 strokeLinecap="round"
               />
             </svg>
-          ) : (
-            <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
-              <rect
-                x="2.5"
-                y="2.5"
-                width="7"
-                height="7"
-                rx="1"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.2"
-              />
-            </svg>
-          )}
-        </button>
-        <button
-          type="button"
-          className="sj-tb-btn sj-tb-close"
-          aria-label="关闭"
-          title="关闭"
-          onClick={() => act((w) => w.close())}
-        >
-          <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
-            <path
-              d="M3 3l6 6M9 3l-6 6"
-              stroke="currentColor"
-              strokeWidth="1.2"
-              strokeLinecap="round"
-            />
-          </svg>
-        </button>
+          </button>
+        </div>
       </div>
 
-      {/* 8 向缩放手柄（无边框窗口需自绘） */}
-      <div className="sj-rz sj-rz-n" onPointerDown={resize("top")} />
-      <div className="sj-rz sj-rz-s" onPointerDown={resize("bottom")} />
-      <div className="sj-rz sj-rz-w" onPointerDown={resize("left")} />
-      <div className="sj-rz sj-rz-e" onPointerDown={resize("right")} />
-      <div className="sj-rz sj-rz-nw" onPointerDown={resize("top-left")} />
-      <div className="sj-rz sj-rz-ne" onPointerDown={resize("top-right")} />
-      <div className="sj-rz sj-rz-sw" onPointerDown={resize("bottom-left")} />
-      <div className="sj-rz sj-rz-se" onPointerDown={resize("bottom-right")} />
-    </div>
+      {/* 8 向缩放手柄（无边框窗口需自绘）；挂在窗口容器上，才能覆盖整条窗口边缘。 */}
+      <div className="sj-rz sj-rz-n" onPointerDown={resize("North")} />
+      <div className="sj-rz sj-rz-s" onPointerDown={resize("South")} />
+      <div className="sj-rz sj-rz-w" onPointerDown={resize("West")} />
+      <div className="sj-rz sj-rz-e" onPointerDown={resize("East")} />
+      <div className="sj-rz sj-rz-nw" onPointerDown={resize("NorthWest")} />
+      <div className="sj-rz sj-rz-ne" onPointerDown={resize("NorthEast")} />
+      <div className="sj-rz sj-rz-sw" onPointerDown={resize("SouthWest")} />
+      <div className="sj-rz sj-rz-se" onPointerDown={resize("SouthEast")} />
+    </>
   );
 }
 

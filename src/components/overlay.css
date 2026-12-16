@@ -4,7 +4,9 @@
   inset: 0;
   background: rgba(20, 18, 14, 0.42);
   display: flex;
+  align-items: flex-end;
   z-index: 50;
+  animation: sj-fade 180ms ease-out;
 }
 .sj-overlay--center {
   align-items: center;
@@ -21,7 +23,7 @@
   background: var(--sj-surface);
   border-radius: var(--sj-radius-sheet) var(--sj-radius-sheet) 0 0;
   box-shadow: var(--sj-shadow-float);
-  max-height: 80vh;
+  max-height: 82dvh;
   display: flex;
   flex-direction: column;
   outline: none;
@@ -39,8 +41,14 @@
   font-weight: 600;
 }
 .sj-sheet__body {
-  padding: 16px;
+  padding: 16px 16px calc(16px + env(safe-area-inset-bottom));
   overflow: auto;
+  -webkit-overflow-scrolling: touch;
+}
+@keyframes sj-fade {
+  from {
+    opacity: 0;
+  }
 }
 @keyframes sj-sheet-in {
   from {
@@ -169,8 +177,15 @@
   z-index: 80;
   display: grid;
   place-items: center;
-  background: var(--sj-bg, var(--sj-surface));
+  background: var(--sj-canvas);
   padding: 24px;
+}
+/* 桌面无边框窗口：锁屏在窗口框架内，让顶部拖拽区与窗口按钮仍可用。 */
+.sj-window .sj-lock {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  padding-top: 64px;
 }
 .sj-lock__panel {
   width: min(360px, 100%);
@@ -179,18 +194,28 @@
   align-items: center;
   text-align: center;
   gap: 8px;
-  padding: 32px 28px;
+  padding: 36px 32px;
   border: var(--sj-border);
-  border-radius: var(--sj-radius-container);
-  background: var(--sj-surface);
+  border-radius: 20px;
+  background: var(--sj-raised);
+  box-shadow: var(--sj-shadow-2, 0 18px 50px rgba(60, 45, 25, 0.12));
 }
 .sj-lock__icon {
+  width: 58px;
+  height: 58px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--sj-card);
   color: var(--sj-ink-2);
-  margin-bottom: 4px;
+  margin-bottom: 6px;
 }
 .sj-lock__title {
   margin: 0;
-  font-size: 20px;
+  font-family: var(--sj-font-serif);
+  font-size: 23px;
+  font-weight: 500;
+  letter-spacing: 1px;
   color: var(--sj-ink);
 }
 .sj-lock__sub {

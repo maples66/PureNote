@@ -90,6 +90,65 @@ export interface SaveEntryInput {
   expectedRevision?: number | null;
 }
 
+// ---------- 备忘录 ----------
+
+/** 便签子任务项（前端解析 tasks_json 后使用）。 */
+export interface MemoTaskDTO {
+  id: string;
+  text: string;
+  done: boolean;
+}
+
+/** 便签，对应 Rust `Memo`（camelCase）。 */
+export interface MemoDTO {
+  id: string;
+  title: string | null;
+  bodyJson: string;
+  plainText: string;
+  categoryKey: string | null;
+  tasksJson: string;
+  fav: boolean;
+  pin: boolean;
+  freq: "none" | "once" | "daily" | "workday" | "weekend" | "custom" | "monthly";
+  fdays: string | null;
+  fmdates: string | null;
+  ftime: number | null;
+  deadline: number | null;
+  done: boolean;
+  doneAt: number | null;
+  revision: number;
+  deletedAt: number | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** 便签分类，对应 Rust `MemoCategory`。 */
+export interface MemoCategoryDTO {
+  key: string;
+  label: string;
+  color: string;
+  sortOrder: number;
+}
+
+/** 保存便签入参，对应 Rust `SaveMemoInput`。 */
+export interface SaveMemoInputDTO {
+  id?: string | null;
+  title?: string | null;
+  bodyJson: string;
+  plainText: string;
+  categoryKey?: string | null;
+  tasksJson?: string | null;
+  fav?: boolean | null;
+  pin?: boolean | null;
+  freq?: string | null;
+  fdays?: string | null;
+  fmdates?: string | null;
+  ftime?: number | null;
+  deadline?: number | null;
+  done?: boolean | null;
+  expectedRevision?: number | null;
+}
+
 /** 搜索命中（后端已带 <mark> 高亮摘要）。 */
 export interface SearchHitDTO {
   entryId: string;
@@ -136,7 +195,9 @@ export interface CalendarDayDTO {
   dots: { key: string; color: string }[];
   extra: number;
   hasMedia: boolean;
-  /** 当日条目摘要（月视图最多 3；周/日视图更多）。 */
+  /** 当日全部分类 key（不截断），用于分类筛选精确匹配日期。 */
+  categoryKeys: string[];
+  /** 当日条目摘要（月视图最多 3；详情按单日拉取全部）。 */
   entries: CalendarEntryDTO[];
 }
 
@@ -343,6 +404,8 @@ export const COMMANDS = {
   importMediaFile: "import_media_file",
   importMediaBytes: "import_media_bytes",
   getMedia: "get_media",
+  readMediaBytes: "read_media_bytes",
+  readMediaBytesAt: "read_media_bytes_at",
   deleteMedia: "delete_media",
   restoreMedia: "restore_media",
   linkMedia: "link_media",
@@ -365,6 +428,7 @@ export const COMMANDS = {
   cloudBackup: "cloud_backup",
   cloudList: "cloud_list",
   cloudFetch: "cloud_fetch",
+  cloudFullRestore: "cloud_full_restore",
   cloudDelete: "cloud_delete",
   cloudPrune: "cloud_prune",
   cloudPruneAll: "cloud_prune_all",
@@ -386,6 +450,21 @@ export const COMMANDS = {
   revealPath: "reveal_path",
   createSnapshot: "create_snapshot",
   listSnapshots: "list_snapshots",
+  listMemoCategories: "list_memo_categories",
+  addMemoCategory: "add_memo_category",
+  deleteMemoCategory: "delete_memo_category",
+  renameMemoCategory: "rename_memo_category",
+  listMemos: "list_memos",
+  getMemo: "get_memo",
+  createMemo: "create_memo",
+  saveMemo: "save_memo",
+  setMemoFav: "set_memo_fav",
+  setMemoPin: "set_memo_pin",
+  setMemoDone: "set_memo_done",
+  deleteMemo: "delete_memo",
+  restoreMemo: "restore_memo",
+  purgeMemo: "purge_memo",
+  searchMemos: "search_memos",
 } as const;
 
 /** 判断任意值是否为受支持的错误码。 */

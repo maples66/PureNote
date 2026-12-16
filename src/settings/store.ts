@@ -12,8 +12,12 @@ export interface UserSettings {
   /** 顶部天气：默认关闭；开启后按城市联网获取（唯一网络请求）。 */
   weatherEnabled: boolean;
   weatherCity: string;
+  /** 联网总开关（隐私与安全）：关闭后所有需要联网的功能禁用。 */
+  networkEnabled: boolean;
   /** 侧栏导航是否收起为图标栏（PC 端手动切换）。 */
   navCollapsed: boolean;
+  /** 移动端编辑工具栏中被隐藏的工具 id（undo/redo 不可隐藏）。 */
+  hiddenTools: string[];
 }
 
 const KEY = "purenote:settings";
@@ -27,7 +31,9 @@ export const DEFAULTS: UserSettings = {
   autoStart: false,
   weatherEnabled: false,
   weatherCity: "",
+  networkEnabled: true,
   navCollapsed: false,
+  hiddenTools: [],
 };
 
 const FONT_SIZE: Record<UserSettings["fontSize"], string> = {
@@ -62,7 +68,7 @@ export function getSettings(): UserSettings {
   return state;
 }
 
-/** 应用可变项并落盘（部分字段更新）。 */
+/** 应用可变项并落盘（部分字段更新）。同步写入 CSS 变量，避免依赖组件重渲染时机。 */
 export function setSettings(patch: Partial<UserSettings>): void {
   state = { ...state, ...patch };
   try {
@@ -70,6 +76,7 @@ export function setSettings(patch: Partial<UserSettings>): void {
   } catch {
     /* 忽略存储异常 */
   }
+  applySettings(state);
   emit();
 }
 

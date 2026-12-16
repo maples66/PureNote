@@ -10,8 +10,8 @@ use crate::applock::{self, AppLockStatus};
 use crate::backup::provider;
 use crate::backup::{self, BackupSummary, RestorePreview};
 use crate::db::models::{
-    CalendarDay, Category, CategoryCount, Entry, MonthStats, SaveEntryInput, SearchFilter,
-    SearchResultPage, TimelineEntry,
+    CalendarDay, Category, CategoryCount, Entry, Memo, MemoCategory, MonthStats, SaveEntryInput,
+    SaveMemoInput, SearchFilter, SearchResultPage, TimelineEntry,
 };
 use crate::db::{validate_snapshot, Db};
 use crate::error::AppError;
@@ -422,6 +422,33 @@ pub fn get_media(db: State<Db>, id: String) -> Result<MediaAsset, AppError> {
     db.lock().map(|c| crate::media::get_asset(&c, &id))?
 }
 
+/// 读取媒体原始字节（供移动端把视频/音频转成 blob 播放，绕开 asset 协议的 Range/CORS 限制）。
+/// 用 raw IPC 响应返回二进制，避免序列化成大数组。
+#[tauri::command]
+pub fn read_media_bytes(db: State<Db>, id: String) -> Result<tauri::ipc::Response, AppError> {
+    let path = db
+        .lock()
+        .map(|c| crate::media::get_asset(&c, &id).map(|a| a.path))??;
+    let bytes = std::fs::read(&path).map_err(|_| AppError::NotFound { what: "media file" })?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+/// 按媒体目录内文件绝对路径读取原始字节（供移动端把视频封面转 blob 显示首帧）。
+/// 安全：仅允许 media_dir 之下的文件，杜绝任意路径读取。
+#[tauri::command]
+pub fn read_media_bytes_at(app: AppHandle, path: String) -> Result<tauri::ipc::Response, AppError> {
+    let dir = media_dir(&app)?;
+    let target = std::path::Path::new(&path);
+    let base = std::fs::canonicalize(&dir).map_err(|_| AppError::NotFound { what: "media dir" })?;
+    let canon =
+        std::fs::canonicalize(target).map_err(|_| AppError::NotFound { what: "media file" })?;
+    if !canon.starts_with(&base) {
+        return Err(AppError::Validation("非法的媒体路径"));
+    }
+    let bytes = std::fs::read(&canon).map_err(|_| AppError::NotFound { what: "media file" })?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
 #[tauri::command]
 pub fn delete_media(db: State<Db>, id: String) -> Result<(), AppError> {
     db.lock().map(|c| crate::media::mark_deleted(&c, &id))?
@@ -750,12 +777,25 @@ pub async fn cloud_backup(
     db: State<'_, Db>,
     encrypt: bool,
     password: String,
+    full: Option<bool>,
 ) -> Result<Option<provider::TransmitReport>, AppError> {
+    let full = full.unwrap_or(false);
     let password = if encrypt {
         provider::resolve_password(&password)?
     } else {
         String::new()
     };
+    // 全量上传：先彻底清空远端备份与本地索引，确保随后重新上传完整对象集，
+    // 修复"清理后本地索引仍认为已传 → 只上传部分分片导致快照不完整"。
+    if full {
+        let (cfg, auth) = load_cfg_auth(&db)?;
+        let _ =
+            tauri::async_runtime::spawn_blocking(move || provider::prune_all_remote(&cfg, &auth))
+                .await
+                .map_err(|e| AppError::Internal(format!("join: {e}")))?;
+        let conn = db.lock()?;
+        provider::clear_obj_index(&conn)?;
+    }
     let _ = app.emit(
         "cloud-backup-progress",
         CloudProgress {
@@ -871,6 +911,40 @@ pub async fn cloud_fetch(
         path: path.display().to_string(),
         encrypted,
     })
+}
+
+/// 「全量备份（读取）」：先彻底清空本地全部日记数据，再把指定云端快照完整还原。
+/// 破坏性操作——前端须二次确认。恢复走与本地恢复相同的 staging→合并路径，失败整体回滚。
+#[tauri::command]
+pub async fn cloud_full_restore(
+    app: AppHandle,
+    db: State<'_, Db>,
+    snapshot_id: String,
+    password: String,
+) -> Result<crate::transfer::ImportResult, AppError> {
+    let (cfg, auth) = load_cfg_auth(&db)?;
+    let sid = snapshot_id.clone();
+    let bytes =
+        tauri::async_runtime::spawn_blocking(move || provider::fetch_bundle(&cfg, &auth, &sid))
+            .await
+            .map_err(|e| AppError::Internal(format!("join: {e}")))??;
+    let password = provider::resolve_password(&password)?;
+    let staging = staging_dir(&app)?;
+    std::fs::create_dir_all(&staging)
+        .map_err(|e| AppError::Internal(format!("mkdir staging: {e}")))?;
+    let encrypted = match zip::ZipArchive::new(std::io::Cursor::new(&bytes)) {
+        Ok(ar) => ar.file_names().any(|n| n == "header.json"),
+        Err(_) => true,
+    };
+    let ext = if encrypted { "sujianx" } else { "sujian" };
+    let path = staging.join(format!("cloud-full-{snapshot_id}.{ext}"));
+    std::fs::write(&path, &bytes)
+        .map_err(|e| AppError::Internal(format!("write cloud bundle: {e}")))?;
+    let mdir = media_dir(&app)?;
+    let conn = db.lock()?;
+    // 先清空本地（空库不会与快照冲突），再整包还原。
+    crate::db::repository::wipe_journal_data(&conn)?;
+    backup::restore_merge(&conn, &mdir, &path, &password, &staging, "conflict")
 }
 
 /// 删除远端指定快照。
@@ -1016,6 +1090,112 @@ pub fn list_drafts(db: State<Db>) -> Result<Vec<String>, AppError> {
 #[tauri::command]
 pub fn last_backup(db: State<Db>) -> Result<Option<backup::LastBackup>, AppError> {
     db.lock().map(|c| backup::last_backup(&c))?
+}
+
+// ---------- 备忘录（移植自 qingji-desktop，仅保留核心便签能力） ----------
+
+#[tauri::command]
+pub fn list_memo_categories(db: State<Db>) -> Result<Vec<MemoCategory>, AppError> {
+    db.lock().map(|c| crate::db::memo::list_categories(&c))?
+}
+
+#[tauri::command]
+pub fn add_memo_category(
+    db: State<Db>,
+    label: String,
+    color: String,
+) -> Result<MemoCategory, AppError> {
+    db.lock()
+        .map(|c| crate::db::memo::add_category(&c, &label, &color))?
+}
+
+#[tauri::command]
+pub fn delete_memo_category(db: State<Db>, key: String) -> Result<(), AppError> {
+    db.lock().map(|c| crate::db::memo::delete_category(&c, &key))?
+}
+
+#[tauri::command]
+pub fn rename_memo_category(db: State<Db>, key: String, label: String, color: String) -> Result<(), AppError> {
+    db.lock()
+        .map(|c| crate::db::memo::rename_category(&c, &key, &label, &color))?
+}
+
+#[tauri::command]
+pub fn list_memos(
+    db: State<Db>,
+    view: String,
+    category: Option<String>,
+    query: Option<String>,
+) -> Result<Vec<Memo>, AppError> {
+    db.lock().map(|c| {
+        crate::db::memo::list_memos(&c, &view, category.as_deref(), query.as_deref())
+    })?
+}
+
+#[tauri::command]
+pub fn get_memo(db: State<Db>, id: String) -> Result<Option<Memo>, AppError> {
+    db.lock().map(|c| crate::db::memo::get_memo(&c, &id))?
+}
+
+#[tauri::command]
+pub fn create_memo(db: State<Db>, category: Option<String>) -> Result<Memo, AppError> {
+    db.lock().map(|c| crate::db::memo::create_memo(&c, category.as_deref()))?
+}
+
+#[tauri::command]
+pub fn save_memo(db: State<Db>, input: SaveMemoInput) -> Result<Memo, AppError> {
+    db.lock().map(|c| crate::db::memo::save_memo(&c, &input))?
+}
+
+#[tauri::command]
+pub fn set_memo_fav(db: State<Db>, id: String, fav: bool) -> Result<(), AppError> {
+    db.lock().map(|c| crate::db::memo::set_fav(&c, &id, fav))?
+}
+
+#[tauri::command]
+pub fn set_memo_pin(db: State<Db>, id: String, pin: bool) -> Result<(), AppError> {
+    db.lock().map(|c| crate::db::memo::set_pin(&c, &id, pin))?
+}
+
+#[tauri::command]
+pub fn set_memo_done(db: State<Db>, id: String, done: bool) -> Result<Memo, AppError> {
+    db.lock().map(|c| crate::db::memo::set_done(&c, &id, done))?
+}
+
+#[tauri::command]
+pub fn delete_memo(db: State<Db>, id: String) -> Result<(), AppError> {
+    db.lock().map(|c| crate::db::memo::soft_delete(&c, &id))?
+}
+
+#[tauri::command]
+pub fn restore_memo(db: State<Db>, id: String) -> Result<(), AppError> {
+    db.lock().map(|c| crate::db::memo::restore(&c, &id))?
+}
+
+#[tauri::command]
+pub fn purge_memo(db: State<Db>, id: String) -> Result<(), AppError> {
+    db.lock().map(|c| crate::db::memo::purge(&c, &id))?
+}
+
+#[tauri::command]
+pub fn search_memos(db: State<Db>, query: String, limit: i64) -> Result<Vec<Memo>, AppError> {
+    db.lock()
+        .map(|c| crate::db::memo::search_memos(&c, &query, limit))?
+}
+
+#[cfg(test)]
+mod memo_command_smoke {
+    #[test]
+    fn memo_repo_roundtrip_via_db_state_shape() {
+        // 直接验证 memo 仓储在迁移后的内存库可建/存/列（命令层只是薄封装）。
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        conn.execute_batch("PRAGMA foreign_keys=ON").unwrap();
+        crate::db::migrations::migrate(&conn).unwrap();
+        let m = crate::db::memo::create_memo(&conn, None).unwrap();
+        assert_eq!(m.revision, 1);
+        let n = crate::db::memo::list_memos(&conn, "all", None, None).unwrap();
+        assert_eq!(n.len(), 1);
+    }
 }
 
 #[cfg(test)]

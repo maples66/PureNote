@@ -64,7 +64,7 @@ export default function CategoriesPanel() {
 
   return (
     <div className="sj-set-group">
-      <h3>分类管理</h3>
+      <div className="sj-set-card__label">分类</div>
       <div className="sj-cat-list">
         {cats.map((c) => (
           <div key={c.key} className="sj-cat-item">
@@ -80,18 +80,21 @@ export default function CategoriesPanel() {
           </div>
         ))}
       </div>
-      <div className="sj-cat-add">
-        <TextInput
-          aria-label="新分类名称"
-          placeholder="新分类名称"
-          value={label}
-          onChange={(e) => setLabel(e.currentTarget.value)}
-        />
-        <Button variant="primary" loading={busy} onClick={onAdd} disabled={!available}>
-          添加
-        </Button>
-      </div>
-      {!available && <p className="sj-note">分类的增删需在桌面/移动端应用内操作。</p>}
+      {available ? (
+        <div className="sj-cat-add">
+          <TextInput
+            aria-label="新分类名称"
+            placeholder="新分类名称"
+            value={label}
+            onChange={(e) => setLabel(e.currentTarget.value)}
+          />
+          <Button variant="primary" loading={busy} onClick={onAdd} disabled={!label.trim()}>
+            添加
+          </Button>
+        </div>
+      ) : (
+        <p className="sj-note">网页预览中不可修改分类。</p>
+      )}
 
       <Dialog
         open={!!pendingDelete}

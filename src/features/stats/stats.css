@@ -1,16 +1,6 @@
 /* 统计页：数字、柱状图与分类分布，用细线分隔而非卡片堆叠。 */
-.sj-stats {
-  max-width: 760px;
-}
-.sj-stats-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 8px;
-}
-.sj-stats-head .sj-page-sub {
-  margin-bottom: 0;
+.sj-stats__inner {
+  max-width: 860px;
 }
 .sj-year {
   display: inline-flex;
@@ -37,7 +27,7 @@
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 16px;
-  margin: 26px 0 8px;
+  margin: 4px 0 8px;
   padding-bottom: 26px;
   border-bottom: var(--sj-border);
 }
@@ -166,9 +156,6 @@
 }
 
 @media (max-width: 760px) {
-  .sj-stats-head {
-    flex-direction: column;
-  }
   .sj-stats-summary {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     row-gap: 20px;

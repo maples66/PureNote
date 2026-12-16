@@ -28,8 +28,43 @@ const listSpecs: Record<string, NodeSpec> = {
   },
   list_item: {
     content: "paragraph block*",
-    parseDOM: [{ tag: "li" }],
+    parseDOM: [
+      {
+        tag: "li",
+        // 任务清单的 li 交给 task_item 解析，避免二者争抢同一 <li>。
+        getAttrs: (dom) =>
+          (dom as HTMLElement).parentElement?.getAttribute("data-type") === "task-list"
+            ? false
+            : null,
+      },
+    ],
     toDOM: () => ["li", 0],
+  },
+};
+
+// 内联可勾选清单（备忘录“子任务”直接写在正文里）。
+const taskSpecs: Record<string, NodeSpec> = {
+  task_list: {
+    content: "task_item+",
+    group: "block",
+    parseDOM: [{ tag: "ul[data-type='task-list']" }],
+    toDOM: () => ["ul", { "data-type": "task-list", class: "sj-tasklist" }, 0],
+  },
+  task_item: {
+    content: "paragraph block*",
+    group: "task_item",
+    defining: true,
+    attrs: { checked: { default: false } },
+    parseDOM: [
+      {
+        tag: "li",
+        getAttrs: (dom) =>
+          (dom as HTMLElement).parentElement?.getAttribute("data-type") === "task-list"
+            ? { checked: (dom as HTMLElement).getAttribute("data-checked") === "true" }
+            : false,
+      },
+    ],
+    toDOM: (node) => ["li", { "data-checked": node.attrs.checked ? "true" : "false" }, 0],
   },
 };
 
@@ -79,6 +114,8 @@ const mediaSpecs: Record<string, NodeSpec> = {
       title: { default: "" },
       artist: { default: "" },
       cover: { default: "" },
+      // 手动调整后的卡片宽度（px，null=自适应整行）；据此自动切换显示模式。
+      width: { default: null },
     },
     group: "block",
     parseDOM: [
@@ -125,7 +162,7 @@ const mediaSpecs: Record<string, NodeSpec> = {
 };
 
 export const sjSchema = new Schema({
-  nodes: { ...basicNodes, ...listSpecs, ...mediaSpecs },
+  nodes: { ...basicNodes, ...listSpecs, ...taskSpecs, ...mediaSpecs },
   marks: {
     ...basicMarks,
     underline: { parseDOM: [{ tag: "u" }], toDOM: () => ["u", 0] },

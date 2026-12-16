@@ -2,10 +2,20 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AppShell, LockScreen, ToastProvider } from "./components";
 import Icon from "./components/Icon";
 import { WindowFrame } from "./components/TitleBar";
+import { isMobileUI } from "./platform";
+import MobileShell from "./mobile/MobileShell";
+import MobileEditor from "./mobile/MobileEditor";
+import MobileCalendar from "./mobile/MobileCalendar";
+import MobileTimeline from "./mobile/MobileTimeline";
+import MobileMine from "./mobile/MobileMine";
+import MobileSettings from "./mobile/MobileSettings";
+import MobileStats from "./mobile/MobileStats";
+import MobileTrash from "./mobile/MobileTrash";
 import type { ViewId } from "./components";
 import {
   CalendarPage,
   EditorPage,
+  MemoPage,
   SearchPage,
   SettingsPage,
   StatsPage,
@@ -27,7 +37,6 @@ export default function App() {
   const themeMode = settings.themeMode;
   const [view, setView] = useState<ViewId>("write");
   const [route, setRoute] = useState<Route | undefined>(undefined);
-  const [effective, setEffective] = useState<"light" | "dark">("light");
   const [locked, setLocked] = useState(false);
 
   // 应用锁：启动时查询后端状态，已开启则先锁屏（口令经 Argon2id 校验）。
@@ -42,7 +51,6 @@ export default function App() {
   useEffect(() => {
     applySettings(settings);
     const eff = themeMode === "system" ? (prefersDark() ? "dark" : "light") : themeMode;
-    setEffective(eff);
     document.documentElement.dataset.theme = eff;
   }, [settings, themeMode]);
 
@@ -52,26 +60,11 @@ export default function App() {
     const mq = window.matchMedia(MEDIA);
     const onChange = () => {
       const eff: "light" | "dark" = mq.matches ? "dark" : "light";
-      setEffective(eff);
       document.documentElement.dataset.theme = eff;
     };
     mq.addEventListener?.("change", onChange);
     return () => mq.removeEventListener?.("change", onChange);
   }, [themeMode]);
-
-  // V1：顶栏主题按钮在「浅色 / 深色 / 跟随系统」间循环，不再把「跟随系统」永久改成显式值。
-  const toggleTheme = useCallback(() => {
-    const cur = settings.themeMode;
-    const next: ThemeMode =
-      cur === "system"
-        ? effective === "dark"
-          ? "light"
-          : "dark"
-        : cur === "dark"
-          ? "light"
-          : "system"; // light → system
-    setSettings({ themeMode: next });
-  }, [settings.themeMode, effective]);
 
   const onThemeMode = useCallback((m: ThemeMode) => setSettings({ themeMode: m }), []);
 
@@ -101,6 +94,8 @@ export default function App() {
         return <StatsPage {...pageProps} />;
       case "trash":
         return <TrashPage {...pageProps} />;
+      case "memo":
+        return <MemoPage />;
       case "settings":
         return <SettingsPage {...pageProps} />;
       case "write":
@@ -109,37 +104,77 @@ export default function App() {
     }
   };
 
+  const mobile = isMobileUI();
+  const renderMobile = () => {
+    switch (view) {
+      case "timeline":
+        return <MobileTimeline {...pageProps} />;
+      case "calendar":
+        return <MobileCalendar {...pageProps} />;
+      case "mine":
+        return <MobileMine {...pageProps} />;
+      case "search":
+        return <SearchPage {...pageProps} />;
+      case "stats":
+        return <MobileStats {...pageProps} />;
+      case "trash":
+        return <MobileTrash {...pageProps} />;
+      case "settings":
+        return <MobileSettings {...pageProps} />;
+        case "write":
+        default:
+          return <MobileEditor {...pageProps} />;
+    }
+  };
+
   return (
     <ToastProvider>
-      <WindowFrame>
-        {locked ? (
+      {locked ? (
+        mobile ? (
           <LockScreen onUnlocked={() => setLocked(false)} />
-        ) : view === "settings" ? (
-          <div className="sj-settings-full">
-            <header className="sj-settings-full__bar">
-              <button type="button" className="sj-settings-full__back" onClick={backFromSettings}>
-                <Icon name="chevron-left" size={18} />
-                <span>返回</span>
-              </button>
-              <strong>设置</strong>
-              <span className="sj-settings-full__spacer" />
-            </header>
-            <div className="sj-settings-full__body">
-              <SettingsPage {...pageProps} />
-            </div>
-          </div>
         ) : (
-          <AppShell
-            activeView={view}
-            onNavigate={navigate}
-            onCategory={(key) => navigate("write", { category: key })}
-            theme={effective}
-            onToggleTheme={toggleTheme}
-          >
-            {renderPage()}
-          </AppShell>
-        )}
-      </WindowFrame>
+          <WindowFrame>
+            <LockScreen onUnlocked={() => setLocked(false)} />
+          </WindowFrame>
+        )
+      ) : mobile ? (
+        <MobileShell view={view} onNavigate={navigate}>
+          {renderMobile()}
+        </MobileShell>
+      ) : (
+        <WindowFrame>
+          {view === "settings" ? (
+            <div className="sj-settings-full">
+              <header className="sj-settings-full__bar">
+                <button
+                  type="button"
+                  className="sj-settings-full__back"
+                  aria-label="返回"
+                  title="返回"
+                  onClick={backFromSettings}
+                >
+                  <Icon name="chevron-left" size={20} />
+                </button>
+                <div className="sj-settings-full__heading">
+                  <h1>设置</h1>
+                  <p>让素笺保持你喜欢的样子。</p>
+                </div>
+              </header>
+              <div className="sj-settings-full__body">
+                <SettingsPage {...pageProps} />
+              </div>
+            </div>
+          ) : (
+            <AppShell
+              activeView={view}
+              onNavigate={navigate}
+              onCategory={(key) => navigate("write", { category: key })}
+            >
+              {renderPage()}
+            </AppShell>
+          )}
+        </WindowFrame>
+      )}
     </ToastProvider>
   );
 }

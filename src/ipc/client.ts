@@ -8,12 +8,18 @@ import { COMMANDS, isErrorCode } from "./types";
 import {
   demoCalendarMonth,
   demoCalendarRange,
+  demoCreateMemo,
+  demoDeleteMemo,
   demoGetEntryByDate,
   demoListConflicts,
+  demoListMemos,
   demoListTrash,
+  demoMemoCategories,
   demoMonthStats,
   demoRemoveTrash,
+  demoSaveMemo,
   demoSearchEntries,
+  demoSetMemoDone,
   demoTimelinePage,
   demoTodayCategoryCounts,
 } from "./demo";
@@ -37,10 +43,13 @@ import type {
   IPCError,
   LastBackupDTO,
   MediaAssetDTO,
+  MemoCategoryDTO,
+  MemoDTO,
   PingResponse,
   RemoteSnapshotDTO,
   RestorePreviewDTO,
   SaveEntryInput,
+  SaveMemoInputDTO,
   SearchFilterDTO,
   SearchResultDTO,
   TimelineEntryDTO,
@@ -290,6 +299,16 @@ export function getMedia(id: string): Promise<MediaAssetDTO> {
   return callCommand<MediaAssetDTO>(COMMANDS.getMedia, { id });
 }
 
+/** 读取媒体原始字节（移动端把视频/音频转 blob 播放用）。 */
+export function readMediaBytes(id: string): Promise<ArrayBuffer> {
+  return callCommand<ArrayBuffer>(COMMANDS.readMediaBytes, { id });
+}
+
+/** 按媒体目录内绝对路径读取原始字节（视频首帧封面转 blob 用）。 */
+export function readMediaBytesAt(path: string): Promise<ArrayBuffer> {
+  return callCommand<ArrayBuffer>(COMMANDS.readMediaBytesAt, { path });
+}
+
 export function deleteMedia(id: string): Promise<void> {
   return callCommand<void>(COMMANDS.deleteMedia, { id });
 }
@@ -396,8 +415,12 @@ export function backupTestConnection(): Promise<void> {
 }
 
 /** 立即云备份：按 encrypt 生成密文/明文包 → 分片 → 上传（后台线程）。加密时口令为空则后端拒绝。 */
-export function cloudBackup(password: string, encrypt: boolean): Promise<TransmitReportDTO | null> {
-  return callCommand<TransmitReportDTO | null>(COMMANDS.cloudBackup, { password, encrypt });
+export function cloudBackup(
+  password: string,
+  encrypt: boolean,
+  full = false,
+): Promise<TransmitReportDTO | null> {
+  return callCommand<TransmitReportDTO | null>(COMMANDS.cloudBackup, { password, encrypt, full });
 }
 
 /** 云备份进度事件负载。`pack`＝本地打包（不确定），`upload`＝分片上传（done/total 确定）。 */
@@ -422,6 +445,11 @@ export function cloudList(): Promise<RemoteSnapshotDTO[]> {
 /** 下载并重组指定快照到 staging，返回落地路径 + 是否加密（后端按包内容自动判定）。 */
 export function cloudFetch(snapshotId: string): Promise<CloudBundleDTO> {
   return callCommand<CloudBundleDTO>(COMMANDS.cloudFetch, { snapshotId });
+}
+
+/** 「全量备份（读取）」：清空本地全部日记数据后，从指定云端快照完整还原。破坏性，需前端二次确认。 */
+export function cloudFullRestore(snapshotId: string, password: string): Promise<ImportResultDTO> {
+  return callCommand<ImportResultDTO>(COMMANDS.cloudFullRestore, { snapshotId, password });
 }
 
 /** 删除远端指定快照，返回删除的邮件数。 */
@@ -534,4 +562,68 @@ export function lastBackup(): Promise<LastBackupDTO | null> {
 /** F11：把诊断包保存到用户选择的文件（弹保存框），返回真实路径或 null。 */
 export function saveDiagnostics(): Promise<string | null> {
   return callCommand<string | null>(COMMANDS.saveDiagnostics);
+}
+
+// ---------- 备忘录 ----------
+
+export function listMemoCategories(): Promise<MemoCategoryDTO[]> {
+  if (!isTauri()) return Promise.resolve(demoMemoCategories());
+  return callCommand<MemoCategoryDTO[]>(COMMANDS.listMemoCategories);
+}
+
+export function addMemoCategory(label: string, color: string): Promise<MemoCategoryDTO> {
+  return callCommand<MemoCategoryDTO>(COMMANDS.addMemoCategory, { label, color });
+}
+
+export function deleteMemoCategory(key: string): Promise<void> {
+  return callCommand<void>(COMMANDS.deleteMemoCategory, { key });
+}
+
+export function renameMemoCategory(key: string, label: string, color: string): Promise<void> {
+  return callCommand<void>(COMMANDS.renameMemoCategory, { key, label, color });
+}
+
+export function listMemos(
+  view: string,
+  category?: string | null,
+  query?: string | null,
+): Promise<MemoDTO[]> {
+  if (!isTauri()) return Promise.resolve(demoListMemos(view, category, query));
+  return callCommand<MemoDTO[]>(COMMANDS.listMemos, { view, category: category ?? null, query: query ?? null });
+}
+
+export function createMemo(category?: string | null): Promise<MemoDTO> {
+  if (!isTauri()) return Promise.resolve(demoCreateMemo(category));
+  return callCommand<MemoDTO>(COMMANDS.createMemo, { category: category ?? null });
+}
+
+export function saveMemo(input: SaveMemoInputDTO): Promise<MemoDTO> {
+  if (!isTauri()) return Promise.resolve(demoSaveMemo(input));
+  return callCommand<MemoDTO>(COMMANDS.saveMemo, { input });
+}
+
+export function setMemoFav(id: string, fav: boolean): Promise<void> {
+  return callCommand<void>(COMMANDS.setMemoFav, { id, fav });
+}
+
+export function setMemoPin(id: string, pin: boolean): Promise<void> {
+  return callCommand<void>(COMMANDS.setMemoPin, { id, pin });
+}
+
+export function setMemoDone(id: string, done: boolean): Promise<MemoDTO> {
+  if (!isTauri()) return Promise.resolve(demoSetMemoDone(id, done));
+  return callCommand<MemoDTO>(COMMANDS.setMemoDone, { id, done });
+}
+
+export function deleteMemo(id: string): Promise<void> {
+  if (!isTauri()) return demoDeleteMemo(id);
+  return callCommand<void>(COMMANDS.deleteMemo, { id });
+}
+
+export function restoreMemo(id: string): Promise<void> {
+  return callCommand<void>(COMMANDS.restoreMemo, { id });
+}
+
+export function purgeMemo(id: string): Promise<void> {
+  return callCommand<void>(COMMANDS.purgeMemo, { id });
 }

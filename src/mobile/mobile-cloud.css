@@ -1,0 +1,125 @@
+.sj-m-cloud {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.sj-mc-loading,
+.sj-mc-empty {
+  color: var(--sj-ink-3);
+  font-size: 14px;
+  padding: 12px 4px;
+}
+.sj-mc-adv-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  font-size: 13px;
+  color: var(--sj-ink-2);
+  padding: 4px 2px;
+}
+.sj-mc-adv {
+  margin-top: 2px;
+}
+.sj-mc-inline {
+  flex: 1;
+  min-width: 0;
+}
+.sj-mc-inline .sj-input {
+  width: 100%;
+}
+.sj-mc-port {
+  width: 72px !important;
+  flex: 0 0 auto;
+}
+.sj-mc-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 4px;
+}
+.sj-mc-actions-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.sj-mc-actions-row > button {
+  flex: 1 1 calc(50% - 5px);
+  min-width: 0;
+  white-space: nowrap;
+}
+.sj-mc-snap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--sj-line);
+}
+.sj-mc-snap:last-child {
+  border-bottom: none;
+}
+.sj-mc-snap-main {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.sj-mc-snap-date {
+  font-size: 15px;
+  color: var(--sj-ink);
+}
+.sj-mc-snap-meta {
+  font-size: 12px;
+  color: var(--sj-ink-3);
+  text-align: right;
+}
+.sj-mc-snap-acts {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.sj-mc-snap-acts > button {
+  flex: 1 1 0;
+  min-width: 84px;
+  white-space: nowrap;
+}
+.sj-mc-note {
+  font-size: 12px;
+  color: var(--sj-ink-3);
+  line-height: 1.6;
+  padding: 4px 4px 0;
+}
+.sj-mc-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  background: rgba(20, 18, 14, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: sj-fade 160ms ease-out;
+}
+.sj-mc-overlay-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  background: var(--sj-surface);
+  color: var(--sj-ink);
+  padding: 16px 22px;
+  border-radius: 14px;
+  font-size: 15px;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.2);
+}
+.sj-mc-spin {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 2px solid var(--sj-line);
+  border-top-color: var(--sj-accent);
+  animation: sj-mc-spin 0.8s linear infinite;
+}
+@keyframes sj-mc-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}

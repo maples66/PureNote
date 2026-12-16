@@ -1,7 +1,7 @@
 /*
  * 素笺设计令牌 —— 唯一视觉事实来源。
  * 以「现代纸感」为基准：暖纸底、墨色字、陶土棕强调；颜色、字号、间距不散落硬编码。
- * 首页编辑器版式另见 editor.css（约 780px 阅读列 + 全宽音频卡）。
+ * 首页编辑器版式另见 editor.css（约 960px 阅读列 + 全宽音频卡）。
  */
 :root {
   /* 色彩 (Light) */
@@ -73,8 +73,8 @@
   /* 布局 */
   --sj-content-max: 760px; /* 正文最大宽度（阅读列） */
   --sj-page-pad-x: 64px;
-  --sj-sidebar-w: 256px;
-  --sj-sidebar-w-collapsed: 80px;
+  --sj-sidebar-w: 216px;
+  --sj-sidebar-w-collapsed: 72px;
 }
 
 /* 深色：只调整字色、描边、色点明度，不做大面积彩色填充。 */

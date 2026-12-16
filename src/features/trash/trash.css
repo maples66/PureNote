@@ -1,0 +1,118 @@
+/* 回收站：与时光轴 / 搜索结果一致的纸张卡片列表。 */
+.sj-trash__inner {
+  max-width: 860px;
+}
+.sj-trash-loading {
+  padding: 48px 0;
+  text-align: center;
+  color: var(--sj-ink-3);
+  font-size: 13px;
+}
+.sj-trash-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.sj-trash-card {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 16px 18px;
+  border: 1px solid var(--sj-line);
+  border-radius: 16px;
+  background: var(--sj-raised);
+  transition:
+    border-color 160ms ease-out,
+    background 160ms ease-out;
+}
+.sj-trash-card:hover {
+  border-color: var(--sj-line-strong, #d8cdba);
+  background: var(--sj-surface);
+}
+.sj-trash-card__main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.sj-trash-card__meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--sj-ink-3);
+  font-size: 12.5px;
+}
+.sj-trash-card__date {
+  font-variant-numeric: tabular-nums;
+}
+.sj-trash-card__cat {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--sj-ink-2);
+}
+.sj-trash-card__title {
+  margin: 0;
+  font-family: var(--sj-font-serif);
+  font-size: 18px;
+  font-weight: 500;
+  line-height: 1.45;
+  color: var(--sj-ink);
+  overflow-wrap: anywhere;
+}
+.sj-trash-card__acts {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.sj-danger-ghost {
+  color: var(--sj-danger);
+}
+.sj-danger-ghost:hover {
+  background: color-mix(in srgb, var(--sj-danger) 10%, transparent);
+  color: var(--sj-danger);
+}
+.sj-phead__note {
+  color: var(--sj-ink-3);
+  font-size: 13px;
+}
+@media (max-width: 700px) {
+  .sj-trash-card {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .sj-trash-card__acts {
+    align-self: flex-end;
+  }
+}
+
+/* 日记 / 备忘录 切换 */
+.sj-trash-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sj-space-3);
+}
+.sj-trash-switch button {
+  border: 1px solid var(--sj-line-strong);
+  background: var(--sj-raised);
+  color: var(--sj-ink-2);
+  font: 600 13px var(--sj-font-ui);
+  padding: 7px 16px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.sj-trash-switch button:hover {
+  color: var(--sj-ink);
+}
+.sj-trash-switch button.on {
+  background: var(--sj-accent-soft);
+  border-color: var(--sj-accent);
+  color: var(--sj-accent-ink);
+}
+.sj-trash-switch .sj-phead__note {
+  margin-left: 4px;
+}

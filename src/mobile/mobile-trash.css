@@ -1,0 +1,65 @@
+.sj-m-trash {
+  padding-bottom: 24px;
+}
+.sj-m-trash-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 0 16px;
+}
+.sj-m-trash-item {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.sj-m-trash-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sj-m-trash-date {
+  font-size: 13px;
+  color: var(--sj-ink-3);
+}
+.sj-m-trash-cat {
+  font-size: 12px;
+  font-weight: 600;
+}
+.sj-m-trash-title {
+  font-size: 15px;
+  color: var(--sj-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sj-m-trash-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.sj-m-trash-words {
+  font-size: 13px;
+  color: var(--sj-ink-3);
+}
+.sj-m-trash-acts {
+  display: inline-flex;
+  gap: 8px;
+}
+.sj-m-trash-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 60px 0;
+  color: var(--sj-ink-3);
+}
+.sj-m-sheet-txt {
+  font-size: 15px;
+  color: var(--sj-ink-2);
+  margin: 4px 0 18px;
+}
+.sj-m-sheet-acts {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}

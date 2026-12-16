@@ -35,6 +35,8 @@ export interface EditorProps {
   onSnapshot?: (snap: EditorSnapshotView) => void;
   /** 正文末尾的分类胶囊等收尾内容。 */
   endSlot?: ReactNode;
+  /** 移动端手动保存：关闭自动保存，靠显式保存按钮 + 卸载兜底。 */
+  manualSave?: boolean;
 }
 
 /** 父级头部可调用的编辑动作。 */
@@ -47,6 +49,8 @@ export interface EditorApi {
   undo: () => void;
   redo: () => void;
   insertMedia: (kind: "image" | "audio" | "video") => void;
+  /** 移动端：用浏览器文件选择得到的 File 直接按字节导入（绕开 Android content:// 路径）。 */
+  importMediaFromFile: (kind: "image" | "audio" | "video", file: File) => Promise<void>;
   insertHr: () => void;
   setParagraph: () => void;
   setHeading: (level: number) => void;
@@ -91,6 +95,7 @@ export default function Editor({
   onSaved,
   onSnapshot,
   endSlot,
+  manualSave,
 }: EditorProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const surfaceRef = useRef<HTMLDivElement>(null);
@@ -148,6 +153,45 @@ export default function Editor({
     [toast],
   );
 
+  // 移动端媒体导入：File → 字节 → 后端内容寻址入库（与 Windows 拖拽/粘贴同一管线，绕开 content://）。
+  const importMediaFromFile = useCallback(
+    async (kind: "image" | "audio" | "video", file: File) => {
+      if (!isTauri()) {
+        toast("媒体导入需在应用内使用", "error");
+        return;
+      }
+      try {
+        const buf = Array.from(new Uint8Array(await file.arrayBuffer()));
+        if (kind === "image") {
+          const asset = await importImageBytes(buf);
+          ctrlRef.current?.insertMedia("image", {
+            mediaId: asset.id,
+            src: convertFileSrc(asset.path),
+            alt: "",
+          });
+        } else {
+          const asset = await importMediaBytes(kind, file.name, buf);
+          ctrlRef.current?.insertMedia(
+            kind,
+            kind === "audio"
+              ? {
+                  mediaId: asset.id,
+                  src: convertFileSrc(asset.path),
+                  title: baseTitle(file.name),
+                  artist: "",
+                  cover: "",
+                }
+              : { mediaId: asset.id, src: convertFileSrc(asset.path), poster: "" },
+          );
+        }
+        toast(kind === "image" ? "已插入图片" : kind === "audio" ? "已插入音频" : "已插入视频");
+      } catch {
+        toast("媒体导入失败", "error");
+      }
+    },
+    [toast],
+  );
+
   // 选区消失时收起内联链接输入。
   useEffect(() => {
     if (!snap.hasTextSelection) setLinkOpen(false);
@@ -175,6 +219,7 @@ export default function Editor({
         const ctrl = new EditorController(
           host,
           {
+            manualSave,
             onPersist: async (input) => {
               await session.persist(input);
               onSavedRef.current?.();
@@ -243,6 +288,7 @@ export default function Editor({
           insertMedia: (kind) => {
             void insertMediaByKind(kind);
           },
+          importMediaFromFile: (kind, file) => importMediaFromFile(kind, file),
           insertHr: () => ctrl.insertHr(),
           setParagraph: () => ctrl.setParagraph(),
           setHeading: (level) => ctrl.setHeading(level),
@@ -286,7 +332,17 @@ export default function Editor({
       if (apiRef) apiRef.current = null;
       setReady(false);
     };
-  }, [date, categoryKey, createOnMount, apiRef, toast, attempt, insertMediaByKind]);
+  }, [
+    date,
+    categoryKey,
+    createOnMount,
+    apiRef,
+    toast,
+    attempt,
+    insertMediaByKind,
+    importMediaFromFile,
+    manualSave,
+  ]);
 
   const onTitle = useCallback((v: string) => {
     titleRef.current = v;

@@ -1,0 +1,31 @@
+.sj-m-set {
+  padding-bottom: 24px;
+}
+.sj-m-set-foot {
+  text-align: center;
+  font-size: 12px;
+  color: var(--sj-ink-3);
+  margin: 20px 0 8px;
+}
+.sj-m-mine-txt {
+  flex: 1;
+  font-size: 15px;
+  color: var(--sj-ink);
+}
+.sj-m-lock-act {
+  margin-top: 16px;
+}
+.sj-m-lockbadge {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--sj-surface-2);
+  color: var(--sj-ink-3);
+}
+.sj-m-lockbadge.on {
+  background: var(--sj-accent-soft);
+  color: var(--sj-accent-ink);
+}

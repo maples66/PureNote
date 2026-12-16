@@ -90,6 +90,8 @@ pub struct CalendarDay {
     pub dots: Vec<CalendarDot>,
     pub extra: u32,
     pub has_media: bool,
+    /// 当日全部分类 key（不截断），用于分类筛选精确匹配日期。
+    pub category_keys: Vec<String>,
     /// L12：当日条目摘要（最多 3 条），用于日历详情展示标题/首句/媒体数。
     pub entries: Vec<CalendarEntryBrief>,
 }
@@ -147,4 +149,64 @@ pub struct TimelineEntry {
 pub struct CategoryCount {
     pub key: String,
     pub count: i64,
+}
+
+// ---------- 备忘录（移植自 qingji-desktop） ----------
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Memo {
+    pub id: String,
+    pub title: Option<String>,
+    /// ProseMirror 文档 JSON（字符串保存，复用日记编辑器内核）。
+    pub body_json: String,
+    pub plain_text: String,
+    pub category_key: Option<String>,
+    /// 子任务清单 JSON 字符串（[{id,text,done}]）。
+    pub tasks_json: String,
+    pub fav: bool,
+    pub pin: bool,
+    /// none|once|daily|workday|weekend|custom|monthly
+    pub freq: String,
+    pub fdays: Option<String>,
+    pub fmdates: Option<String>,
+    /// 提醒“时刻”（分钟 0..1439），周期任务据此算下次发生；单次截止用 deadline。
+    pub ftime: Option<i64>,
+    pub deadline: Option<i64>,
+    pub done: bool,
+    pub done_at: Option<i64>,
+    pub revision: i64,
+    pub deleted_at: Option<i64>,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MemoCategory {
+    pub key: String,
+    pub label: String,
+    pub color: String,
+    pub sort_order: i64,
+}
+
+/// 保存便签的入参（id 为空表示新建）。
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveMemoInput {
+    pub id: Option<String>,
+    pub title: Option<String>,
+    pub body_json: String,
+    pub plain_text: String,
+    pub category_key: Option<String>,
+    pub tasks_json: Option<String>,
+    pub fav: Option<bool>,
+    pub pin: Option<bool>,
+    pub freq: Option<String>,
+    pub fdays: Option<String>,
+    pub fmdates: Option<String>,
+    pub ftime: Option<i64>,
+    pub deadline: Option<i64>,
+    pub done: Option<bool>,
+    pub expected_revision: Option<i64>,
 }

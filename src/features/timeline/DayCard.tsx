@@ -77,8 +77,8 @@ function VideoCover({ src, onDuration }: { src: string; onDuration?: (s: number)
 }
 
 /**
- * 时光轴节点：中轴一侧的大卡片（封面 + 摘要 + 分类标签）。
- * 同日多分类时点击分类标签循环切换；点击卡片打开预览。
+ * 时光轴节点：中轴一侧的固定尺寸卡片（封面 + 摘要）。
+ * 分类胶囊固定在卡片上方正中间：同日多分类时带尖头并可点击循环切换，单分类仅显示文字。
  */
 export default function DayCard({ date, items, side, onOpen, catLabel }: DayCardProps) {
   const defaultIdx = useMemo(() => {
@@ -130,79 +130,89 @@ export default function DayCard({ date, items, side, onOpen, catLabel }: DayCard
         <span>{weekday}</span>
       </div>
 
-      <article className="sj-tlc__card">
-        <button
-          type="button"
-          className="sj-tlc__open"
-          aria-label={`查看 ${date} 的${label(item.categoryKey)}日记`}
-          onClick={() => onOpen?.(item)}
-        />
+      <div className="sj-tlc__wrap">
+        {items.length > 1 ? (
+          <button
+            type="button"
+            className="sj-tlc__cat sj-tlc__cat--multi"
+            style={{ "--cat": item.categoryColor } as CSSProperties}
+            aria-label={`切换分类，当前 ${label(item.categoryKey)}`}
+            title="切换同日分类"
+            onClick={(e) => {
+              e.stopPropagation();
+              setActive((i) => (i + 1) % items.length);
+            }}
+          >
+            <span className="sj-tlc__catdot" aria-hidden />
+            <span>{label(item.categoryKey)}</span>
+            <Icon name="chevron-right" size={14} />
+          </button>
+        ) : (
+          <span
+            className="sj-tlc__cat sj-tlc__cat--single"
+            style={{ "--cat": item.categoryColor } as CSSProperties}
+          >
+            {label(item.categoryKey)}
+          </span>
+        )}
 
-        <div className="sj-tlc__body">
-          {cover && (
-            <div className={`sj-tlc__thumb sj-tlc__thumb--${cover}`}>
-              {cover === "image" &&
-                (() => {
-                  const t = thumbSrc(item.coverPath ?? null);
-                  return t ? (
-                    <img className="sj-tlc__img" src={t} alt="" loading="lazy" />
-                  ) : (
-                    <span className="sj-tlc__fallback" aria-hidden>
-                      <Icon name="image" size={28} />
-                    </span>
-                  );
-                })()}
-              {cover === "video" &&
-                (() => {
-                  const v = videoSrc(item.coverPath ?? null);
-                  return v ? (
-                    <VideoCover src={v} onDuration={setDuration} />
-                  ) : (
-                    <span className="sj-tlc__fallback" aria-hidden>
-                      <Icon name="video" size={28} />
-                    </span>
-                  );
-                })()}
-              {cover === "video" && (
-                <span className="sj-tlc__play" aria-hidden>
-                  <Icon name="play" size={18} />
-                </span>
-              )}
-            </div>
-          )}
+        <article className="sj-tlc__card">
+          <button
+            type="button"
+            className="sj-tlc__open"
+            aria-label={`查看 ${date} 的${label(item.categoryKey)}日记`}
+            onClick={() => onOpen?.(item)}
+          />
 
-          <div className="sj-tlc__content">
-            <div className="sj-tlc__top">
+          <div className="sj-tlc__body">
+            {cover && (
+              <div className={`sj-tlc__thumb sj-tlc__thumb--${cover}`}>
+                {cover === "image" &&
+                  (() => {
+                    const t = thumbSrc(item.coverPath ?? null);
+                    return t ? (
+                      <img className="sj-tlc__img" src={t} alt="" loading="lazy" />
+                    ) : (
+                      <span className="sj-tlc__fallback" aria-hidden>
+                        <Icon name="image" size={28} />
+                      </span>
+                    );
+                  })()}
+                {cover === "video" &&
+                  (() => {
+                    const v = videoSrc(item.coverPath ?? null);
+                    return v ? (
+                      <VideoCover src={v} onDuration={setDuration} />
+                    ) : (
+                      <span className="sj-tlc__fallback" aria-hidden>
+                        <Icon name="video" size={28} />
+                      </span>
+                    );
+                  })()}
+                {cover === "video" && (
+                  <span className="sj-tlc__play" aria-hidden>
+                    <Icon name="play" size={18} />
+                  </span>
+                )}
+              </div>
+            )}
+
+            <div className="sj-tlc__content">
               <div className="sj-tlc__text">
                 {item.title && <h3 className="sj-tlc__title">{item.title}</h3>}
                 <p className="sj-tlc__snippet">{item.snippet || "（无正文）"}</p>
               </div>
-              <button
-                type="button"
-                className="sj-tlc__cat"
-                style={{ "--cat": item.categoryColor } as CSSProperties}
-                aria-label={`切换分类，当前 ${label(item.categoryKey)}`}
-                title={items.length > 1 ? "切换同日分类" : "当天仅此分类"}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setActive((i) => (i + 1) % items.length);
-                }}
-              >
-                <span className="sj-tlc__catdot" aria-hidden />
-                <span>{label(item.categoryKey)}</span>
-                <Icon name="chevron-right" size={14} />
-              </button>
-            </div>
 
-            {meta && (
-              <div className="sj-tlc__meta">
-                <Icon name={meta.icon} size={15} />
-                <span>{meta.text}</span>
-              </div>
-            )}
+              {meta && (
+                <div className="sj-tlc__meta">
+                  <Icon name={meta.icon} size={15} />
+                  <span>{meta.text}</span>
+                </div>
+              )}
+            </div>
           </div>
-        </div>
-      </article>
+        </article>
+      </div>
     </div>
   );
 }

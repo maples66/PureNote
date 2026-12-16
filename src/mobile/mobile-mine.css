@@ -1,0 +1,59 @@
+/* 移动端「我的」 */
+.sj-m-mine {
+  padding: 12px 16px 24px;
+}
+.sj-m-mine-hero {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 22px 8px;
+}
+.sj-m-mine-logo {
+  width: 60px;
+  height: 60px;
+  border-radius: 18px;
+  background: var(--sj-accent-soft);
+  color: var(--sj-accent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.sj-m-mine-hero div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.sj-m-mine-hero strong {
+  font-size: 22px;
+  font-family: var(--sj-font-title);
+  color: var(--sj-ink);
+}
+.sj-m-mine-hero span {
+  font-size: 13px;
+  color: var(--sj-ink-3);
+}
+.sj-m-mine-ic {
+  color: var(--sj-accent);
+  display: inline-flex;
+}
+.sj-m-mine-txt {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.sj-m-mine-txt strong {
+  font-size: 15px;
+  color: var(--sj-ink);
+  font-weight: 500;
+}
+.sj-m-mine-txt em {
+  font-style: normal;
+  font-size: 12px;
+  color: var(--sj-ink-3);
+}
+.sj-m-mine-foot {
+  text-align: center;
+  color: var(--sj-ink-3);
+  font-size: 12px;
+  padding: 24px;
+}

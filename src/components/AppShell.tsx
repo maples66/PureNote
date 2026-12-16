@@ -3,7 +3,8 @@ import Icon from "./Icon";
 import { setSettings, useSettings } from "../settings/store";
 import "./AppShell.css";
 
-export type ViewId = "write" | "timeline" | "calendar" | "search" | "stats" | "trash" | "settings";
+export type ViewId =
+  "write" | "memo" | "timeline" | "calendar" | "search" | "stats" | "trash" | "settings" | "mine";
 
 interface NavItem {
   id: ViewId;
@@ -14,11 +15,17 @@ interface NavItem {
 /** 主导航顺序（与首页设计稿一致；回收站仍保留在主导航，见产品决策）。 */
 const PRIMARY_NAV: NavItem[] = [
   { id: "write", label: "写日记", icon: "pen-line" },
+  { id: "memo", label: "备忘录", icon: "archive-scrolls" },
   { id: "calendar", label: "日历", icon: "calendar-days" },
   { id: "timeline", label: "时光轴", icon: "list" },
-  { id: "search", label: "搜索", icon: "search" },
   { id: "stats", label: "统计", icon: "chart-column" },
   { id: "trash", label: "回收站", icon: "trash" },
+];
+
+/** 顶部右侧快捷入口（搜索 / 设置）。 */
+const TOP_NAV: NavItem[] = [
+  { id: "search", label: "搜索", icon: "search" },
+  { id: "settings", label: "设置", icon: "settings" },
 ];
 
 const BOTTOM_NAV: NavItem[] = [
@@ -27,16 +34,6 @@ const BOTTOM_NAV: NavItem[] = [
   { id: "search", label: "搜索", icon: "search" },
   { id: "settings", label: "设置", icon: "settings" },
 ];
-
-const TITLES: Record<ViewId, { title: string; hint: string }> = {
-  write: { title: "素笺", hint: "" },
-  timeline: { title: "时光轴", hint: "回顾" },
-  calendar: { title: "日历", hint: "月视图" },
-  search: { title: "搜索", hint: "全文检索" },
-  stats: { title: "统计", hint: "写作足迹" },
-  trash: { title: "回收站", hint: "30 天" },
-  settings: { title: "设置", hint: "偏好与数据" },
-};
 
 /** 侧栏底部极淡的水墨山影与小舟：只作纸面气息，不参与交互。 */
 function InkWash() {
@@ -80,19 +77,14 @@ export interface AppShellProps {
   onNavigate: (view: ViewId) => void;
   /** 从侧栏分类进入「写日记」，带上分类 key。 */
   onCategory?: (key: string) => void;
-  theme: "light" | "dark";
-  onToggleTheme: () => void;
   children: ReactNode;
 }
 
 export default function AppShell({
   activeView,
   onNavigate,
-  theme,
-  onToggleTheme,
   children,
 }: AppShellProps) {
-  const { title, hint } = TITLES[activeView];
   const collapsed = useSettings().navCollapsed;
   const toggleNav = () => setSettings({ navCollapsed: !collapsed });
 
@@ -125,17 +117,6 @@ export default function AppShell({
                 <span>{item.label}</span>
               </button>
             ))}
-            <button
-              type="button"
-              className={activeView === "settings" ? "sj-nav-item active" : "sj-nav-item"}
-              aria-label="设置"
-              title="设置"
-              aria-current={activeView === "settings" ? "page" : undefined}
-              onClick={() => onNavigate("settings")}
-            >
-              <Icon name="settings" size={22} />
-              <span>设置</span>
-            </button>
           </nav>
         </div>
 
@@ -155,26 +136,21 @@ export default function AppShell({
       </aside>
 
       <main className="sj-main">
-        {activeView !== "write" && activeView !== "timeline" && activeView !== "calendar" && (
-          <header className="sj-topbar">
-            <div className="sj-top-left">
-              <strong>{title}</strong>
-              {hint && <span className="sj-top-hint">· {hint}</span>}
-            </div>
-            <div className="sj-top-actions">
-              <button
-                type="button"
-                className="sj-icon-btn"
-                onClick={onToggleTheme}
-                aria-label={theme === "dark" ? "切换到浅色" : "切换到深色"}
-                title={theme === "dark" ? "切换到浅色" : "切换到深色"}
-              >
-                <Icon name={theme === "dark" ? "sun" : "moon"} size={19} />
-              </button>
-            </div>
-          </header>
-        )}
-
+        <div className="sj-top-actions" role="group" aria-label="快捷入口">
+          {TOP_NAV.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className={item.id === activeView ? "sj-top-btn active" : "sj-top-btn"}
+              aria-label={item.label}
+              title={item.label}
+              aria-current={item.id === activeView ? "page" : undefined}
+              onClick={() => onNavigate(item.id)}
+            >
+              <Icon name={item.icon} size={19} />
+            </button>
+          ))}
+        </div>
         <div className="sj-content" data-view={activeView}>
           {children}
         </div>

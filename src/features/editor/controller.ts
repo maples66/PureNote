@@ -1,10 +1,17 @@
-import { EditorState, Plugin, PluginKey, TextSelection, type Command } from "prosemirror-state";
+import {
+  EditorState,
+  NodeSelection,
+  Plugin,
+  PluginKey,
+  TextSelection,
+  type Command,
+} from "prosemirror-state";
 import type { Node } from "prosemirror-model";
 import { EditorView, type NodeView } from "prosemirror-view";
 import { history, redo, undo } from "prosemirror-history";
 import { keymap } from "prosemirror-keymap";
 import { baseKeymap, lift, setBlockType, toggleMark, wrapIn } from "prosemirror-commands";
-import { wrapInList } from "prosemirror-schema-list";
+import { wrapInList, splitListItem } from "prosemirror-schema-list";
 import {
   emDash,
   ellipsis,
@@ -18,6 +25,8 @@ import { sjSchema, N, M } from "./schema";
 import { placeholderPlugin } from "./placeholder";
 import { countWords, plainTextOf, snapshotOf, type EditorSnapshot } from "./serialize";
 import { cachedWaveform, decodeWaveform, fallbackWaveform, WAVEFORM_BARS } from "./waveform";
+import { isMobileUI } from "../../platform";
+import { callCommand, isTauri } from "../../ipc/client";
 
 export type SaveState = "idle" | "dirty" | "saving" | "saved" | "error";
 
@@ -56,6 +65,8 @@ export interface ControllerOptions {
   getTitle?: () => string;
   /** 拖拽/粘贴进来的图片文件（交给上层导入并插入节点）。 */
   onFiles?: (files: File[]) => void;
+  /** 手动保存模式（移动端）：关闭防抖/失焦/定时的自动保存，仅靠显式保存与卸载兜底。 */
+  manualSave?: boolean;
   timers?: Timers;
 }
 
@@ -113,6 +124,7 @@ export class EditorController {
         audio: audioNodeView,
         video: videoNodeView,
         image: imageNodeView,
+        task_item: taskItemNodeView,
       },
       dispatchTransaction: (tr) => this.view.updateState(this.view.state.apply(tr)),
     });
@@ -268,11 +280,16 @@ export class EditorController {
     if (this.composing) return;
     if (this.saveState !== "dirty" && this.saveState !== "saving") this.saveState = "dirty";
     this.dirty = true;
-    this.armSave();
+    if (this.opts.manualSave) {
+      this.notify();
+    } else {
+      this.armSave();
+    }
     this.armDraft();
   }
 
   private armSave() {
+    if (this.opts.manualSave) return;
     if (this.saveTimer !== null) this.timers.clearTimeout(this.saveTimer);
     this.saveTimer = this.timers.setTimeout(() => {
       this.saveTimer = null;
@@ -329,7 +346,9 @@ export class EditorController {
 
   private startGuards() {
     if (typeof window === "undefined") return;
-    this.onBlur = () => void this.flushNow();
+    this.onBlur = () => {
+      if (!this.opts.manualSave) void this.flushNow();
+    };
     this.onVisibility = () => {
       if (document.visibilityState === "hidden") void this.flushNow();
     };
@@ -337,7 +356,9 @@ export class EditorController {
     window.addEventListener("blur", this.onBlur);
     document.addEventListener("visibilitychange", this.onVisibility);
     window.addEventListener("beforeunload", this.onUnload);
-    this.periodicTimer = this.timers.setTimeout(() => this.tick(), PERIODIC_FLUSH);
+    if (!this.opts.manualSave) {
+      this.periodicTimer = this.timers.setTimeout(() => this.tick(), PERIODIC_FLUSH);
+    }
   }
 
   private tick() {
@@ -378,6 +399,8 @@ export class EditorController {
   }
 
   destroy(): void {
+    // 卸载兜底：仍有未保存改动时同步触发一次保存，避免切页/切 Tab 丢失刚导入的媒体或编辑。
+    if (this.dirty && !this.saveInFlight) void this.runSave();
     this.teardown();
     this.view.destroy();
   }
@@ -429,6 +452,11 @@ export class EditorController {
     if (this.inNode(type.name)) this.run(lift);
     else this.run(wrapInList(type));
   }
+  /** 切换“可勾选清单”（备忘录子任务）。 */
+  toggleTaskList(): void {
+    if (this.inNode("task_list")) this.run(lift);
+    else this.run(wrapInList(N("task_list")));
+  }
   toggleCode(): void {
     if (this.view.state.selection.$from.parent.type === sjSchema.nodes.code_block) {
       this.setParagraph();
@@ -444,13 +472,24 @@ export class EditorController {
   }
   insertMedia(kind: "image" | "audio" | "video", attrs: Record<string, unknown>): void {
     this.run((s, d) => {
-      const tr = s.tr.replaceSelectionWith(N(kind).create(attrs));
-      // #1：媒体后补一个空段落并把光标定位进去，方便在媒体下方继续编辑（避免光标只能停在媒体前）。
-      const afterPos = tr.selection.to;
-      const next = tr.doc.nodeAt(afterPos);
-      if (!next || !next.isTextblock) tr.insert(afterPos, N("paragraph").create());
-      const $p = tr.doc.resolve(afterPos + 1);
-      tr.setSelection(TextSelection.near($p));
+      const { $from, empty } = s.selection;
+      const node = N(kind).create(attrs);
+      let tr;
+      if (empty && $from.depth > 0 && $from.parent && $from.parent.content.size === 0) {
+        // 当前是空段落：整块替换为「媒体 + 一个空段落」，避免留下前后各一个空段落（图后多余空白）。
+        const start = $from.before($from.depth);
+        const end = $from.after($from.depth);
+        tr = s.tr.replaceWith(start, end, [node, N("paragraph").create()]);
+        const $p = tr.doc.resolve(Math.min(start + node.nodeSize + 1, tr.doc.content.size));
+        tr.setSelection(TextSelection.near($p));
+      } else {
+        tr = s.tr.replaceSelectionWith(node);
+        const afterPos = tr.selection.to;
+        const next = tr.doc.nodeAt(afterPos);
+        if (!next || !next.isTextblock) tr.insert(afterPos, N("paragraph").create());
+        const $p = tr.doc.resolve(afterPos + 1);
+        tr.setSelection(TextSelection.near($p));
+      }
       d?.(tr.scrollIntoView());
       return true;
     });
@@ -514,6 +553,14 @@ function buildShortcuts() {
     "Mod-b": toggleMark(M("strong")),
     "Mod-i": toggleMark(M("em")),
     "Mod-u": toggleMark(M("underline")),
+    // 清单内回车：拆出新的可勾选项；空项回车退出清单（splitListItem 内建处理）。
+    Enter: ((state, dispatch, view) => {
+      const { $from, empty } = state.selection;
+      if (empty && $from.parent.type.name === "task_item") {
+        return splitListItem(N("task_item"))(state, dispatch, view);
+      }
+      return false;
+    }) satisfies Command,
     // Tab：在正文插入四个空格缩进（不再跳到侧栏导航）。
     Tab: ((state, dispatch) => {
       dispatch?.(state.tr.insertText("    ").scrollIntoView());
@@ -723,6 +770,44 @@ function audioNodeView(node: Node, view: EditorView, getPos: () => number | unde
 
   dom.append(audio, cover, body, del);
 
+  // 手动宽度调整手柄 + 依据卡片宽度自动切换显示模式（full/medium/compact/mini）。
+  const handle = document.createElement("span");
+  handle.className = "sj-ac__handle";
+  handle.setAttribute("role", "separator");
+  handle.setAttribute("aria-label", "拖拽调整音频卡片宽度");
+  dom.append(handle);
+
+  const applyWidth = (px: number | null) => {
+    dom.style.width = typeof px === "number" ? `${Math.round(px)}px` : "";
+  };
+  const pickMode = () => {
+    const w = dom.clientWidth;
+    dom.dataset.mode = w >= 520 ? "full" : w >= 380 ? "medium" : w >= 260 ? "compact" : "mini";
+  };
+  const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => pickMode()) : null;
+  ro?.observe(dom);
+
+  const onHandleDown = (e: PointerEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const startX = e.clientX;
+    const startW = dom.getBoundingClientRect().width;
+    const parentW = dom.parentElement?.clientWidth || startW;
+    const clamp = (x: number) => Math.max(220, Math.min(parentW, x));
+    const move = (ev: PointerEvent) => {
+      applyWidth(clamp(startW + (ev.clientX - startX)));
+      pickMode();
+    };
+    const up = (ev: PointerEvent) => {
+      document.removeEventListener("pointermove", move);
+      document.removeEventListener("pointerup", up);
+      setAttr({ width: Math.round(clamp(startW + (ev.clientX - startX))) });
+    };
+    document.addEventListener("pointermove", move);
+    document.addEventListener("pointerup", up);
+  };
+  handle.addEventListener("pointerdown", onHandleDown);
+
   // 卡片内的输入/选择/滑块自行处理键盘；阻止事件冒泡到 ProseMirror，
   // 否则在标题里按 Enter/Backspace 会被编辑器当成正文编辑。
   dom.addEventListener("keydown", (e) => {
@@ -791,15 +876,15 @@ function audioNodeView(node: Node, view: EditorView, getPos: () => number | unde
     paintWave();
   };
 
-  const setSrc = (next: string) => {
+  const setSrc = (next: string, mediaId?: string, mime?: string) => {
     const src = next.trim();
-    const prevSrc = audio.getAttribute("src") ?? "";
+    const prevSrc = audio.dataset.src ?? "";
     if (src === prevSrc) {
       dom.dataset.empty = src ? "false" : "true";
       if (!src) durationEl.textContent = "--:--";
       return;
     }
-    if (!src) {
+    if (!src && !mediaId) {
       audio.removeAttribute("src");
       audio.load();
       dom.dataset.empty = "true";
@@ -811,11 +896,12 @@ function audioNodeView(node: Node, view: EditorView, getPos: () => number | unde
       return;
     }
     dom.dataset.empty = "false";
-    audio.setAttribute("src", src);
+    audio.dataset.src = src;
+    setMediaSrc(audio, src, mediaId, mime);
     audio.load();
     applyWave(cachedWaveform(src) ?? fallbackWaveform(src));
     void decodeWaveform(src).then((peaks) => {
-      if (peaks && (audio.getAttribute("src") ?? "") === src) applyWave(peaks);
+      if (peaks && audio.dataset.src === src) applyWave(peaks);
     });
   };
 
@@ -1051,21 +1137,28 @@ function audioNodeView(node: Node, view: EditorView, getPos: () => number | unde
   titleInput.value = (node.attrs.title as string) || "";
   artistInput.value = (node.attrs.artist as string) || "";
   paintCover((node.attrs.cover as string) || "");
-  setSrc((node.attrs.src as string) || "");
+  setSrc(
+    (node.attrs.src as string) || "",
+    (node.attrs.mediaId as string) || "",
+    (node.attrs.mime as string) || "audio/mp4",
+  );
   paintProgress();
+  applyWidth(typeof node.attrs.width === "number" ? (node.attrs.width as number) : null);
+  pickMode();
 
   return {
     dom,
     stopEvent: (event) => {
       const t = event.target as HTMLElement | null;
-      return !!t?.closest("button, input, select, .sj-ac__wave, .sj-ac__track, audio");
+      return !!t?.closest("button, input, select, .sj-ac__wave, .sj-ac__track, .sj-ac__handle, audio");
     },
     ignoreMutation: () => true,
     selectNode: () => dom.classList.add("is-selected"),
     deselectNode: () => dom.classList.remove("is-selected"),
     update: (nd) => {
       const src = (nd.attrs.src as string) || "";
-      if (src !== (audio.getAttribute("src") ?? "")) setSrc(src);
+      if (src !== (audio.dataset.src ?? ""))
+        setSrc(src, (nd.attrs.mediaId as string) || "", (nd.attrs.mime as string) || "audio/mp4");
       if (
         document.activeElement !== titleInput &&
         titleInput.value !== ((nd.attrs.title as string) || "")
@@ -1081,12 +1174,14 @@ function audioNodeView(node: Node, view: EditorView, getPos: () => number | unde
       if (coverImg.getAttribute("src") !== ((nd.attrs.cover as string) || "")) {
         paintCover((nd.attrs.cover as string) || "");
       }
+      applyWidth(typeof nd.attrs.width === "number" ? (nd.attrs.width as number) : null);
       paintProgress();
       return true;
     },
     destroy: () => {
       audio.pause();
       audio.removeAttribute("src");
+      ro?.disconnect();
       if (esc) document.removeEventListener("keydown", esc);
     },
   };
@@ -1097,6 +1192,83 @@ function audioNodeView(node: Node, view: EditorView, getPos: () => number | unde
  * 右下角拖拽按水平位移改宽度、高度 auto 锁定纵横比；右上角删除按钮移除图片。
  * 宽度持久化到节点 attrs.width，导出/重开保持。
  */
+// 移动端：视频/音频用 asset 协议常因不支持 Range / CORS 无法播放。改为经 Tauri IPC 读取
+// 媒体字节生成 blob URL（不依赖 HTTP Range，且按当前设备 DB 的真实文件解析，跨设备恢复也有效）。
+const BLOB_CACHE = new Map<string, string>();
+async function mediaBlobFromId(mediaId: string, mime: string): Promise<string | null> {
+  const hit = BLOB_CACHE.get(mediaId);
+  if (hit) return hit;
+  try {
+    const buf = await callCommand<ArrayBuffer>("read_media_bytes", { id: mediaId });
+    if (!buf || typeof buf.byteLength !== "number" || buf.byteLength === 0) return null;
+    const url = URL.createObjectURL(new Blob([buf], { type: mime || "application/octet-stream" }));
+    BLOB_CACHE.set(mediaId, url);
+    return url;
+  } catch {
+    return null;
+  }
+}
+function setMediaSrc(
+  el: HTMLVideoElement | HTMLAudioElement,
+  src: string,
+  mediaId?: string,
+  mime?: string,
+  onFail?: () => void,
+) {
+  if (!src && !mediaId) {
+    el.removeAttribute("src");
+    return;
+  }
+  el.src = src || "";
+  // 桌面 / 非 Tauri：直接用 asset 地址（WebView2 支持 Range）。
+  if (!isMobileUI() || !isTauri() || !mediaId) return;
+  void mediaBlobFromId(mediaId, mime || "").then((url) => {
+    if (url) {
+      el.src = url;
+      try {
+        el.load();
+      } catch {
+        /* ignore */
+      }
+    } else {
+      onFail?.();
+    }
+  });
+}
+
+/** 可勾选清单条目 NodeView：行首复选框写回节点 attrs.checked，正文可继续编辑。 */
+function taskItemNodeView(node: Node, view: EditorView, getPos: () => number | undefined): NodeView {
+  let current = node;
+  const li = document.createElement("li");
+  li.className = "sj-task";
+  const cb = document.createElement("input");
+  cb.type = "checkbox";
+  cb.className = "sj-task__cbx";
+  cb.checked = Boolean(current.attrs.checked);
+  li.setAttribute("data-checked", cb.checked ? "true" : "false");
+  const content = document.createElement("div");
+  content.className = "sj-task__content";
+  cb.addEventListener("change", () => {
+    const pos = getPos();
+    if (typeof pos !== "number") return;
+    view.dispatch(
+      view.state.tr.setNodeMarkup(pos, undefined, { ...current.attrs, checked: cb.checked }),
+    );
+  });
+  li.append(cb, content);
+  return {
+    dom: li,
+    contentDOM: content,
+    update(updated) {
+      if (updated.type.name !== "task_item") return false;
+      current = updated;
+      cb.checked = Boolean(updated.attrs.checked);
+      li.setAttribute("data-checked", cb.checked ? "true" : "false");
+      return true;
+    },
+  };
+}
+
 function imageNodeView(node: Node, view: EditorView, getPos: () => number | undefined): NodeView {
   const dom = document.createElement("div");
   dom.className = "sj-image";
@@ -1147,6 +1319,13 @@ function imageNodeView(node: Node, view: EditorView, getPos: () => number | unde
       view.dispatch(
         view.state.tr.setNodeMarkup(pos, undefined, { ...nd.attrs, width: Math.round(w) }),
       );
+      // 缩放结束后把光标放到图片之后的段落并聚焦，避免「缩小后点空白无法继续输入」。
+      const after = pos + nd.nodeSize;
+      const sel = TextSelection.near(
+        view.state.doc.resolve(Math.min(after, view.state.doc.content.size)),
+      );
+      view.dispatch(view.state.tr.setSelection(sel));
+      view.focus();
     };
     document.addEventListener("pointermove", move);
     document.addEventListener("pointerup", up);
@@ -1164,6 +1343,21 @@ function imageNodeView(node: Node, view: EditorView, getPos: () => number | unde
     e.preventDefault();
     e.stopPropagation();
     onDelete();
+  });
+
+  // 移动端：点击图片只选中节点、不弹出键盘（阻止 contenteditable 取光标后 blur）。
+  img.addEventListener("pointerdown", (e) => {
+    if (!isMobileUI()) return;
+    e.preventDefault();
+    const pos = getPos();
+    if (pos != null) {
+      try {
+        view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, pos)));
+      } catch {
+        /* 节点位置已变化，忽略 */
+      }
+    }
+    view.dom.blur();
   });
 
   let current = node;
@@ -1213,14 +1407,19 @@ function videoNodeView(node: Node, view: EditorView, getPos: () => number | unde
   let video: HTMLVideoElement | null = null;
   let placeholder: HTMLElement | null = null;
 
-  // 无 src 时渲染占位（不创建 <video>），与音频一致；有 src 时渲染可播放视频。
+  const clearMedia = () => {
+    if (video) {
+      video.remove();
+      video = null;
+    }
+  };
+
+  // 无 src 且无 mediaId 时渲染占位（不创建 <video>）；否则渲染可播放视频。
   const render = (nd: Node) => {
     const src = (nd.attrs.src as string) || "";
-    if (!src) {
-      if (video) {
-        video.remove();
-        video = null;
-      }
+    const mediaId = (nd.attrs.mediaId as string) || "";
+    if (!src && !mediaId) {
+      clearMedia();
       if (!placeholder) {
         placeholder = document.createElement("span");
         placeholder.className = "sj-media__empty";
@@ -1240,7 +1439,17 @@ function videoNodeView(node: Node, view: EditorView, getPos: () => number | unde
       video.setAttribute("playsinline", "");
       dom.insertBefore(video, del);
     }
-    video.setAttribute("src", src);
+    const fail = () => {
+      // 取回失败：保留节点但给出可见提示，避免"整行消失"。
+      if (placeholder || video === null) return;
+      const ph = document.createElement("span");
+      ph.className = "sj-media__empty";
+      ph.textContent = "（视频暂无法在此设备播放）";
+      clearMedia();
+      dom.insertBefore(ph, del);
+      placeholder = ph;
+    };
+    setMediaSrc(video, src, mediaId, (nd.attrs.mime as string) || "video/mp4", fail);
     if (nd.attrs.poster) video.setAttribute("poster", nd.attrs.poster as string);
     const w = nd.attrs.width;
     video.style.width = typeof w === "number" ? `${Math.round(w)}px` : "";

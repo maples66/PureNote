@@ -1,4 +1,4 @@
-/* 首页编辑器：无边框纸面 + 约 780px 阅读列 + 全宽音频卡（与设计稿一致）。 */
+/* 首页编辑器：无边框纸面 + 约 960px 阅读列 + 全宽音频卡。 */
 .sj-cat-dot {
   width: 10px;
   height: 10px;
@@ -8,7 +8,8 @@
 }
 
 /* ---------- 页面骨架 ---------- */
-.sj-page--editor {
+/* 复合选择器提高优先级，避免被后加载的 .sj-page（760px 居中阅读列）覆盖。 */
+.sj-page.sj-page--editor {
   height: 100%;
   min-height: 0;
   max-width: none;
@@ -275,6 +276,7 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  overflow-x: hidden;
   overscroll-behavior: contain;
   position: relative;
 }
@@ -308,7 +310,7 @@
 }
 .sj-ed-title {
   display: block;
-  width: min(100%, 780px);
+  width: min(100%, 960px);
   border: 0;
   outline: 0;
   background: transparent;
@@ -358,7 +360,7 @@
 .sj-pm > ol,
 .sj-pm > pre,
 .sj-pm > hr {
-  max-width: 780px;
+  max-width: 960px;
 }
 .sj-pm p {
   margin: 0 0 1.05em;
@@ -487,7 +489,7 @@
   border-bottom: 1px solid var(--sj-line);
 }
 .sj-ed-savefail {
-  max-width: 780px;
+  max-width: 960px;
   display: flex;
   align-items: center;
   gap: 14px;
@@ -505,7 +507,7 @@
   text-decoration: underline;
 }
 .sj-reading-bar {
-  max-width: 780px;
+  max-width: 960px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -529,6 +531,8 @@
 .sj-ed-catwrap {
   position: relative;
   display: inline-flex;
+  flex: 0 0 auto;
+  white-space: nowrap;
 }
 .sj-ed-catwrap .sj-pop__trigger {
   width: auto;
@@ -538,6 +542,7 @@
   background: var(--sj-card);
   color: var(--sj-ink-2);
   font-size: 14px;
+  white-space: nowrap;
 }
 .sj-ed-catwrap .sj-pop__trigger:hover {
   background: var(--sj-surface-2);
@@ -547,6 +552,7 @@
   display: inline-flex;
   align-items: center;
   gap: 9px;
+  white-space: nowrap;
 }
 .sj-ed-catwrap .sj-pop__panel {
   top: auto;
@@ -737,6 +743,79 @@
 .sj-ac:hover .sj-ac__del,
 .sj-ac.is-selected .sj-ac__del {
   opacity: 1;
+}
+
+/* 手动宽度调整手柄 */
+.sj-ac__handle {
+  display: none;
+  position: absolute;
+  top: 0;
+  right: -3px;
+  bottom: 0;
+  width: 12px;
+  cursor: ew-resize;
+  z-index: 3;
+}
+.sj-ac:hover .sj-ac__handle,
+.sj-ac.is-selected .sj-ac__handle {
+  display: block;
+}
+.sj-ac__handle::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: 3px;
+  width: 4px;
+  height: 34px;
+  transform: translateY(-50%);
+  border-radius: 3px;
+  background: var(--sj-line-strong);
+}
+.sj-ac:hover .sj-ac__handle::after {
+  background: var(--sj-accent);
+}
+
+/* 依据卡片宽度自动切换显示模式：full / medium(无封面) / compact(仅播放+进度) / mini */
+.sj-ac[data-mode="medium"] {
+  grid-template-columns: minmax(0, 1fr);
+}
+.sj-ac[data-mode="compact"] {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  padding: 16px;
+}
+.sj-ac[data-mode="mini"] {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  padding: 12px 14px;
+}
+.sj-ac[data-mode="medium"] .sj-ac__cover,
+.sj-ac[data-mode="compact"] .sj-ac__cover,
+.sj-ac[data-mode="mini"] .sj-ac__cover {
+  display: none;
+}
+.sj-ac[data-mode="compact"] .sj-ac__wave,
+.sj-ac[data-mode="mini"] .sj-ac__wave {
+  display: none;
+}
+.sj-ac[data-mode="compact"] .sj-ac__speed,
+.sj-ac[data-mode="mini"] .sj-ac__speed {
+  display: none;
+}
+.sj-ac[data-mode="compact"] .sj-ac__skip,
+.sj-ac[data-mode="mini"] .sj-ac__skip {
+  display: none;
+}
+.sj-ac[data-mode="compact"] .sj-ac__volume,
+.sj-ac[data-mode="mini"] .sj-ac__volume {
+  display: none;
+}
+.sj-ac[data-mode="mini"] .sj-ac__right,
+.sj-ac[data-mode="mini"] .sj-ac__meta {
+  display: none;
+}
+.sj-ac[data-mode="mini"] .sj-ac__ctrls {
+  justify-content: flex-start;
 }
 
 /* 封面：默认是一张低饱和的暮色纸感插画；可替换为真实图片。 */
@@ -962,15 +1041,16 @@
 .sj-ac__ctrls {
   display: flex;
   align-items: center;
-  gap: 18px;
+  justify-content: flex-start;
+  gap: 16px;
+  flex-wrap: nowrap;
   margin-top: 18px;
 }
 .sj-ac__center {
   display: flex;
   align-items: center;
-  gap: 34px;
-  margin-inline: auto;
-  padding-left: 20px;
+  gap: 20px;
+  flex: 0 0 auto;
 }
 .sj-ac__skip {
   width: 42px;
@@ -1019,7 +1099,8 @@
   color: var(--sj-ink);
 }
 .sj-ac__volume {
-  width: 118px;
+  flex: 0 0 auto;
+  width: 88px;
   height: 4px;
   accent-color: var(--sj-accent);
   cursor: pointer;
@@ -1284,4 +1365,38 @@
   height: 22px;
   border-radius: 50%;
   border: 1px solid var(--sj-line-strong);
+}
+
+/* 内联可勾选清单（备忘录子任务；日记正文亦可使用） */
+.sj-pm ul.sj-tasklist {
+  list-style: none;
+  padding-left: 2px;
+  margin: 0.5em 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.sj-task {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.sj-task__cbx {
+  width: 17px;
+  height: 17px;
+  margin-top: 5px;
+  accent-color: var(--sj-accent);
+  flex: 0 0 auto;
+  cursor: pointer;
+}
+.sj-task__content {
+  flex: 1;
+  min-width: 0;
+}
+.sj-task__content p {
+  margin: 0;
+}
+.sj-task[data-checked="true"] .sj-task__content {
+  color: var(--sj-ink-3);
+  text-decoration: line-through;
 }

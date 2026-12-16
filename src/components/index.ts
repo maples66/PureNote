@@ -1,5 +1,6 @@
 export { default as AppShell } from "./AppShell";
 export type { AppShellProps, ViewId } from "./AppShell";
+export { default as PageHeader } from "./PageHeader";
 
 export { default as Icon } from "./Icon";
 export type { IconProps } from "./Icon";

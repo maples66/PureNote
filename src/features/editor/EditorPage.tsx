@@ -13,6 +13,7 @@ import {
 } from "../../components";
 import { useDismiss } from "../../components/useDismiss";
 import {
+  addCategory,
   exportEntryDocument,
   isTauri,
   listDrafts,
@@ -21,7 +22,7 @@ import {
   todayCategoryCounts,
 } from "../../ipc/client";
 import { setSettings, useSettings } from "../../settings/store";
-import { useCategories } from "../useCategories";
+import { refreshCategories, useCategories } from "../useCategories";
 import type { CategoryDef, PageProps } from "../types";
 import { fetchWeather, type WeatherInfo } from "../weather/weather";
 import Editor, { type EditorApi } from "./Editor";
@@ -69,6 +70,8 @@ export default function EditorPage(props: PageProps) {
     return new Date(dt.getFullYear(), dt.getMonth(), 1);
   });
   const [exportOpen, setExportOpen] = useState(false);
+  const [addCatOpen, setAddCatOpen] = useState(false);
+  const [newCatLabel, setNewCatLabel] = useState("");
   const apiRef = useRef<EditorApi | null>(null);
   const pickRef = useRef<HTMLDivElement>(null);
   const touched = useRef(false); // 用户是否手动选过分类
@@ -112,7 +115,7 @@ export default function EditorPage(props: PageProps) {
   // 可选天气：只有用户显式开启并填写城市时才联网；失败静默隐藏。
   useEffect(() => {
     const city = settings.weatherCity.trim();
-    if (!settings.weatherEnabled || !city) {
+    if (!settings.networkEnabled || !settings.weatherEnabled || !city) {
       setWeather(null);
       return;
     }
@@ -130,7 +133,7 @@ export default function EditorPage(props: PageProps) {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [settings.weatherEnabled, settings.weatherCity]);
+  }, [settings.networkEnabled, settings.weatherEnabled, settings.weatherCity]);
 
   const loadCounts = () => {
     if (!isTauri()) return Promise.resolve<Record<string, number>>({});
@@ -200,6 +203,21 @@ export default function EditorPage(props: PageProps) {
     );
     const next = categories[(idx + dir + categories.length) % categories.length];
     if (next) pickCategory(next);
+  };
+
+  const quickAddCategory = async () => {
+    const label = newCatLabel.trim();
+    if (!label) return;
+    try {
+      const cat = await addCategory(label, "var(--sj-cat-custom)", "bookmark");
+      refreshCategories();
+      setNewCatLabel("");
+      setAddCatOpen(false);
+      pickCategory({ key: cat.key, label: cat.label, color: cat.color, icon: cat.icon });
+      toast("已新增分类");
+    } catch (e) {
+      toast(normalizeError(e).message || "新增失败", "error");
+    }
   };
 
   const confirmDelete = async () => {
@@ -428,6 +446,10 @@ export default function EditorPage(props: PageProps) {
                   {(counts[c.key] ?? 0) > 0 && <span className="sj-cat-has">已有</span>}
                 </PopoverItem>
               ))}
+              <Divider />
+              <PopoverItem icon="plus" onClick={() => setAddCatOpen(true)}>
+                新增分类
+              </PopoverItem>
             </Popover>
           </div>
           <IconButton
@@ -643,6 +665,27 @@ export default function EditorPage(props: PageProps) {
           </>
         }
       />
+      <Dialog
+        open={addCatOpen}
+        onClose={() => setAddCatOpen(false)}
+        title="新增分类"
+        description="新建一个日记分类，并立即切换过去。"
+        footer={
+          <>
+            <Button onClick={() => setAddCatOpen(false)}>取消</Button>
+            <Button variant="primary" disabled={!newCatLabel.trim()} onClick={() => void quickAddCategory()}>
+              添加
+            </Button>
+          </>
+        }
+      >
+        <TextInput
+          label="分类名称"
+          placeholder="如 灵感"
+          value={newCatLabel}
+          onChange={(e) => setNewCatLabel(e.currentTarget.value)}
+        />
+      </Dialog>
     </section>
   );
 }

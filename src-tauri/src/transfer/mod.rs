@@ -101,6 +101,46 @@ struct BundleData {
     entries: Vec<EntryRow>,
     media: Vec<MediaRow>,
     entry_media: Vec<LinkRow>,
+    #[serde(default)]
+    memo_categories: Vec<MemoCatRow>,
+    #[serde(default)]
+    memos: Vec<MemoRow>,
+    #[serde(default)]
+    memo_media: Vec<LinkRow>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MemoCatRow {
+    key: String,
+    label: String,
+    color: String,
+    sort_order: i64,
+    created_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MemoRow {
+    id: String,
+    title: Option<String>,
+    body_json: String,
+    plain_text: String,
+    category_key: Option<String>,
+    tasks_json: String,
+    fav: bool,
+    pin: bool,
+    freq: String,
+    fdays: Option<String>,
+    fmdates: Option<String>,
+    ftime: Option<i64>,
+    deadline: Option<i64>,
+    done: bool,
+    done_at: Option<i64>,
+    revision: i64,
+    deleted_at: Option<i64>,
+    created_at: i64,
+    updated_at: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -165,6 +205,8 @@ pub struct ImportResult {
     pub media_imported: i64,
     pub media_reused: i64,
     pub categories_created: i64,
+    #[serde(default)]
+    pub memos_imported: i64,
 }
 
 // ---------- 读取 DB 快照 ----------
@@ -256,6 +298,68 @@ fn collect_data(conn: &Connection) -> Result<BundleData, AppError> {
             .map_err(db_err)?;
         rows.collect::<Result<Vec<_>, _>>().map_err(db_err)?
     };
+    let memo_categories = {
+        let mut s = conn
+            .prepare("SELECT key,label,color,sort_order,created_at FROM memo_categories ORDER BY sort_order")
+            .map_err(db_err)?;
+        let rows = s
+            .query_map([], |r| {
+                Ok(MemoCatRow {
+                    key: r.get(0)?,
+                    label: r.get(1)?,
+                    color: r.get(2)?,
+                    sort_order: r.get(3)?,
+                    created_at: r.get(4)?,
+                })
+            })
+            .map_err(db_err)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(db_err)?
+    };
+    let memos = {
+        let mut s = conn
+            .prepare("SELECT id,title,body_json,plain_text,category_key,tasks_json,fav,pin,freq,fdays,fmdates,ftime,deadline,done,done_at,revision,deleted_at,created_at,updated_at FROM memos")
+            .map_err(db_err)?;
+        let rows = s
+            .query_map([], |r| {
+                Ok(MemoRow {
+                    id: r.get(0)?,
+                    title: r.get(1)?,
+                    body_json: r.get(2)?,
+                    plain_text: r.get(3)?,
+                    category_key: r.get(4)?,
+                    tasks_json: r.get(5)?,
+                    fav: r.get::<_, i64>(6)? != 0,
+                    pin: r.get::<_, i64>(7)? != 0,
+                    freq: r.get(8)?,
+                    fdays: r.get(9)?,
+                    fmdates: r.get(10)?,
+                    ftime: r.get(11)?,
+                    deadline: r.get(12)?,
+                    done: r.get::<_, i64>(13)? != 0,
+                    done_at: r.get(14)?,
+                    revision: r.get(15)?,
+                    deleted_at: r.get(16)?,
+                    created_at: r.get(17)?,
+                    updated_at: r.get(18)?,
+                })
+            })
+            .map_err(db_err)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(db_err)?
+    };
+    let memo_media = {
+        let mut s = conn
+            .prepare("SELECT memo_id, media_id FROM memo_media")
+            .map_err(db_err)?;
+        let rows = s
+            .query_map([], |r| {
+                Ok(LinkRow {
+                    entry_id: r.get(0)?,
+                    media_id: r.get(1)?,
+                })
+            })
+            .map_err(db_err)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(db_err)?
+    };
     Ok(BundleData {
         format: FORMAT.to_string(),
         format_version: FORMAT_VERSION,
@@ -266,6 +370,9 @@ fn collect_data(conn: &Connection) -> Result<BundleData, AppError> {
         entries,
         media,
         entry_media,
+        memo_categories,
+        memos,
+        memo_media,
     })
 }
 
@@ -632,6 +739,7 @@ pub fn import_bundle(
         media_imported: 0,
         media_reused: 0,
         categories_created: 0,
+        memos_imported: 0,
     };
 
     let mut body = |tx: &Connection| -> Result<(), AppError> {
@@ -768,6 +876,85 @@ pub fn import_bundle(
                     tx.execute(
                         "INSERT OR IGNORE INTO entry_media(entry_id, media_id) VALUES (?1,?2)",
                         params![final_eid, mid],
+                    )
+                    .map_err(db_err)?;
+                }
+            }
+        }
+
+        // 5) 备忘录分类
+        for c in &data.memo_categories {
+            tx.execute(
+                "INSERT OR IGNORE INTO memo_categories(key,label,color,sort_order,created_at) VALUES (?1,?2,?3,?4,?5)",
+                params![c.key, c.label, c.color, c.sort_order, c.created_at],
+            )
+            .map_err(db_err)?;
+        }
+
+        // 6) 备忘录（绝不覆盖既有 id；重映射供关联）
+        let mut memo_id_map: HashMap<String, String> = HashMap::new();
+        for mo in &data.memos {
+            let mut final_id = mo.id.clone();
+            let id_taken: Option<i64> = tx
+                .query_row("SELECT 1 FROM memos WHERE id=?1", params![final_id], |r| r.get(0))
+                .optional()
+                .map_err(db_err)?;
+            if id_taken.is_some() {
+                final_id = uuid::Uuid::new_v4().simple().to_string();
+            }
+            tx.execute(
+                "INSERT INTO memos(id,title,body_json,plain_text,category_key,tasks_json,fav,pin,freq,fdays,fmdates,ftime,deadline,done,done_at,revision,deleted_at,created_at,updated_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19)",
+                params![
+                    final_id,
+                    mo.title,
+                    mo.body_json,
+                    mo.plain_text,
+                    mo.category_key,
+                    mo.tasks_json,
+                    mo.fav as i64,
+                    mo.pin as i64,
+                    mo.freq,
+                    mo.fdays,
+                    mo.fmdates,
+                    mo.ftime,
+                    mo.deadline,
+                    mo.done as i64,
+                    mo.done_at,
+                    mo.revision,
+                    mo.deleted_at,
+                    mo.created_at,
+                    mo.updated_at
+                ],
+            )
+            .map_err(db_err)?;
+            if mo.deleted_at.is_none() {
+                tx.execute("DELETE FROM memos_fts WHERE memo_id=?1", params![final_id])
+                    .map_err(db_err)?;
+                tx.execute(
+                    "INSERT INTO memos_fts(memo_id, plain_text) VALUES (?1,?2)",
+                    params![final_id, mo.plain_text],
+                )
+                .map_err(db_err)?;
+            }
+            memo_id_map.insert(mo.id.clone(), final_id);
+            result.memos_imported += 1;
+        }
+
+        // 7) 便签-媒体关联
+        for l in &data.memo_media {
+            let final_mid = memo_id_map
+                .get(&l.entry_id)
+                .cloned()
+                .unwrap_or_else(|| l.entry_id.clone());
+            if let Some(media) = media_map.get(&l.media_id) {
+                let present: Option<i64> = tx
+                    .query_row("SELECT 1 FROM memos WHERE id=?1", params![final_mid], |r| r.get(0))
+                    .optional()
+                    .map_err(db_err)?;
+                if present.is_some() {
+                    tx.execute(
+                        "INSERT OR IGNORE INTO memo_media(memo_id, media_id) VALUES (?1,?2)",
+                        params![final_mid, media],
                     )
                     .map_err(db_err)?;
                 }

@@ -1,6 +1,7 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useDismiss } from "./useDismiss";
+import { pushBackHandler } from "../mobile/backStack";
 import IconButton from "./IconButton";
 
 export interface SheetProps {
@@ -21,6 +22,8 @@ export default function Sheet({ open, onClose, title, children }: SheetProps) {
     if (!open) return;
     const panel = panelRef.current;
     const prev = document.activeElement as HTMLElement | null;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
     const selector =
       'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
     const items = () =>
@@ -53,9 +56,19 @@ export default function Sheet({ open, onClose, title, children }: SheetProps) {
     document.addEventListener("keydown", onKeyDown, true);
     return () => {
       document.removeEventListener("keydown", onKeyDown, true);
+      document.body.style.overflow = prevOverflow;
       prev?.focus?.();
     };
   }, [open]);
+
+  // 移动端：系统返回键优先关闭当前抽屉，而不是退出应用。
+  useEffect(() => {
+    if (!open) return;
+    return pushBackHandler(() => {
+      onClose();
+      return true;
+    });
+  }, [open, onClose]);
 
   if (!open) return null;
 

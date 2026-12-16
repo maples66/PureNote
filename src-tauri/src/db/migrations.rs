@@ -101,6 +101,55 @@ const MIGRATIONS: &[&str] = &[
     "#,
     // 2: 媒体软删除撤销窗口
     "ALTER TABLE media_assets ADD COLUMN removed_at INTEGER;",
+
+    // 3: 备忘录（移植自 qingji-desktop，舍弃钉屏/浮窗/停靠/提醒/计时器等独立功能）
+    r#"
+    CREATE TABLE memo_categories (
+        key        TEXT PRIMARY KEY,
+        label      TEXT NOT NULL,
+        color      TEXT NOT NULL,
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE memos (
+        id          TEXT PRIMARY KEY,
+        title       TEXT,
+        body_json   TEXT NOT NULL DEFAULT '{}',
+        plain_text  TEXT NOT NULL DEFAULT '',
+        category_key TEXT,
+        tasks_json  TEXT NOT NULL DEFAULT '[]',
+        fav         INTEGER NOT NULL DEFAULT 0,
+        pin         INTEGER NOT NULL DEFAULT 0,
+        freq        TEXT NOT NULL DEFAULT 'none',   -- none|daily|weekly|monthly
+        fdays       TEXT,                            -- 每周: JSON 数组 0..6
+        fmdates     TEXT,                            -- 每月: JSON 数组 1..31
+        deadline    INTEGER,                         -- 截止时间戳(ms) 或 null
+        done        INTEGER NOT NULL DEFAULT 0,
+        done_at     INTEGER,
+        revision    INTEGER NOT NULL DEFAULT 1,
+        deleted_at  INTEGER,
+        created_at  INTEGER NOT NULL,
+        updated_at  INTEGER NOT NULL
+    );
+    CREATE INDEX ix_memos_cat ON memos(category_key);
+    CREATE INDEX ix_memos_updated ON memos(updated_at);
+
+    CREATE TABLE memo_media (
+        memo_id  TEXT NOT NULL REFERENCES memos(id),
+        media_id TEXT NOT NULL REFERENCES media_assets(id),
+        PRIMARY KEY (memo_id, media_id)
+    );
+
+    CREATE VIRTUAL TABLE memos_fts USING fts5(
+        memo_id UNINDEXED,
+        plain_text,
+        tokenize = 'trigram'
+    );
+    "#,
+
+    // 4: 备忘录提醒“时刻”（分钟 0..1439），供周期任务计算下次发生；提醒仅记录不触发系统通知。
+    "ALTER TABLE memos ADD COLUMN ftime INTEGER;",
 ];
 
 const BUILT_IN_CATEGORIES: &[(&str, &str, &str, &str, i64)] = &[
@@ -109,6 +158,12 @@ const BUILT_IN_CATEGORIES: &[(&str, &str, &str, &str, i64)] = &[
     ("study", "学习", "var(--sj-cat-study)", "book-open", 3),
     ("mood", "心情", "var(--sj-cat-mood)", "cloud", 4),
     ("travel", "旅行", "var(--sj-cat-travel)", "map-pin", 5),
+];
+
+// 备忘录默认分类（与日记分类相互独立，可在设置里单独管理）。
+const BUILT_IN_MEMO_CATEGORIES: &[(&str, &str, &str, i64)] = &[
+    ("life", "生活", "var(--sj-cat-life)", 1),
+    ("work", "工作", "var(--sj-cat-work)", 2),
 ];
 
 pub fn current_version(conn: &Connection) -> Result<i64, AppError> {
@@ -148,6 +203,7 @@ pub fn migrate(conn: &Connection) -> Result<(), AppError> {
         }
     }
     seed_categories(conn)?;
+    seed_memo_categories(conn)?;
     Ok(())
 }
 
@@ -169,6 +225,23 @@ fn seed_categories(conn: &Connection) -> Result<(), AppError> {
     Ok(())
 }
 
+fn seed_memo_categories(conn: &Connection) -> Result<(), AppError> {
+    let now = crate::time::now_ms();
+    let tx = conn
+        .unchecked_transaction()
+        .map_err(|e| AppError::Internal(format!("seed memo tx: {e}")))?;
+    for (key, label, color, order) in BUILT_IN_MEMO_CATEGORIES {
+        tx.execute(
+            "INSERT OR IGNORE INTO memo_categories(key,label,color,sort_order,created_at) VALUES (?1,?2,?3,?4,?5)",
+            rusqlite::params![key, label, color, order, now],
+        )
+        .map_err(|e| AppError::Internal(format!("seed memo category: {e}")))?;
+    }
+    tx.commit()
+        .map_err(|e| AppError::Internal(format!("seed memo commit: {e}")))?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -178,7 +251,7 @@ mod tests {
         let conn = Connection::open_in_memory().unwrap();
         conn.execute_batch("PRAGMA foreign_keys=ON").unwrap();
         migrate(&conn).unwrap();
-        assert_eq!(current_version(&conn).unwrap(), 2);
+        assert_eq!(current_version(&conn).unwrap(), 4);
         // 再跑一次不应报错、版本不变。
         migrate(&conn).unwrap();
         let n: i64 = conn

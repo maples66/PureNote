@@ -26,6 +26,11 @@ body {
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+  /* 移动原生手感：禁双击/捏合缩放页面、去点按高亮、锁横屏字号 */
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
 
 /* 细滚动条、悬停才明显，避免粗糙常驻与双滚动条视觉。 */
@@ -72,6 +77,28 @@ body {
 .sj-pm-host::-webkit-scrollbar-track,
 .sj-ed-scroll::-webkit-scrollbar-track {
   background: transparent;
+}
+
+/* 内容区隐藏纵向滚动条（仍可滚动），避免与窗口右缘缩放手柄重叠导致无法拖拽调宽。 */
+.sj-content,
+.sj-ed-scroll,
+.sj-set-main,
+.sj-settings-full__body,
+.sj-tl-list,
+.sj-cl-detail-inner,
+.sj-cl-grid-wrap {
+  scrollbar-width: none;
+}
+.sj-content::-webkit-scrollbar,
+.sj-ed-scroll::-webkit-scrollbar,
+.sj-set-main::-webkit-scrollbar,
+.sj-settings-full__body::-webkit-scrollbar,
+.sj-tl-list::-webkit-scrollbar,
+.sj-cl-detail-inner::-webkit-scrollbar,
+.sj-cl-grid-wrap::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
 }
 
 h1,

@@ -5,28 +5,32 @@ import type { ViewId } from "./AppShell";
 
 function renderShell(activeView: ViewId = "write") {
   const onNavigate = vi.fn();
-  const onToggleTheme = vi.fn();
   const utils = render(
-    <AppShell
-      activeView={activeView}
-      onNavigate={onNavigate}
-      theme="light"
-      onToggleTheme={onToggleTheme}
-    >
+    <AppShell activeView={activeView} onNavigate={onNavigate}>
       <div>内容区</div>
     </AppShell>,
   );
   const sidebar = utils.container.querySelector(".sj-nav") as HTMLElement;
-  return { ...utils, sidebar, onNavigate, onToggleTheme };
+  return { ...utils, sidebar, onNavigate };
 }
 
 describe("AppShell", () => {
-  it("渲染品牌与主导航（写日记/时光轴/日历/搜索）", () => {
+  it("渲染品牌与主导航（写日记/时光轴/日历），搜索与设置不在侧栏", () => {
     const { sidebar } = renderShell();
     expect(within(sidebar).getByText("写日记")).toBeTruthy();
     expect(within(sidebar).getByText("时光轴")).toBeTruthy();
     expect(within(sidebar).getByText("日历")).toBeTruthy();
-    expect(within(sidebar).getByText("搜索")).toBeTruthy();
+    expect(within(sidebar).queryByText("搜索")).toBeNull();
+    expect(within(sidebar).queryByText("设置")).toBeNull();
+  });
+
+  it("顶部右侧快捷入口点击搜索/设置触发导航", () => {
+    const { getByRole, onNavigate } = renderShell();
+    const actions = getByRole("group", { name: "快捷入口" });
+    fireEvent.click(within(actions).getByRole("button", { name: "搜索" }));
+    expect(onNavigate).toHaveBeenCalledWith("search");
+    fireEvent.click(within(actions).getByRole("button", { name: "设置" }));
+    expect(onNavigate).toHaveBeenCalledWith("settings");
   });
 
   it("当前视图导航项标记为 page 并高亮", () => {
@@ -42,13 +46,13 @@ describe("AppShell", () => {
     expect(onNavigate).toHaveBeenCalledWith("timeline");
   });
 
-  it("图标按钮具备可访问名称", () => {
-    // 首页/时光轴/日历使用各自页头，故用「搜索」视图验证通用顶栏。
-    const { getByLabelText, onToggleTheme } = renderShell("search");
-    const themeBtn = getByLabelText("切换到深色");
-    expect(themeBtn).toBeTruthy();
-    fireEvent.click(themeBtn);
-    expect(onToggleTheme).toHaveBeenCalled();
+  it("导航收起按钮具备可访问名称", () => {
+    const { getByLabelText } = renderShell("search");
+    const toggle = getByLabelText("收起导航栏");
+    expect(toggle).toBeTruthy();
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.click(toggle);
+    expect(getByLabelText("展开导航栏")).toBeTruthy();
   });
 
   it("渲染 children 内容", () => {

@@ -400,6 +400,23 @@ pub fn soft_delete_all(conn: &Connection) -> Result<u64, AppError> {
     Ok(n as u64)
 }
 
+/// 「全量备份（读取）」用：彻底清空本地日记数据（含回收站），仅保留分类/设置/设备/云端配置。
+/// 媒体二进制文件不在此删（交由 GC 撤销窗口），但 media_assets 关联行会清空。
+pub fn wipe_journal_data(conn: &Connection) -> Result<u64, AppError> {
+    let tx = conn.unchecked_transaction().map_err(db_err)?;
+    let n: i64 = tx
+        .query_row("SELECT COUNT(*) FROM entries", [], |r| r.get(0))
+        .map_err(db_err)?;
+    tx.execute("DELETE FROM entries_fts", []).map_err(db_err)?;
+    tx.execute("DELETE FROM entry_media", []).map_err(db_err)?;
+    tx.execute("DELETE FROM revisions", []).map_err(db_err)?;
+    tx.execute("DELETE FROM drafts", []).map_err(db_err)?;
+    tx.execute("DELETE FROM media_assets", []).map_err(db_err)?;
+    tx.execute("DELETE FROM entries", []).map_err(db_err)?;
+    tx.commit().map_err(db_err)?;
+    Ok(n as u64)
+}
+
 /// 从回收站恢复：若目标同日同分类已有正式日记，则恢复件降级为冲突副本。
 /// F20：恢复后在事务内重建该条目的 FTS 索引（此前恢复/导入不重建导致搜索漏项）。
 pub fn restore_entry(conn: &Connection, id: &str) -> Result<Entry, AppError> {
@@ -781,7 +798,11 @@ fn collect_days(
         match days.last_mut() {
             Some(day) if day.date == date => {
                 if !day.dots.iter().any(|d| d.key == key) {
-                    day.dots.push(CalendarDot { key, color });
+                    day.dots.push(CalendarDot {
+                        key: key.clone(),
+                        color,
+                    });
+                    day.category_keys.push(key);
                 }
                 if mc > 0 {
                     day.has_media = true;
@@ -790,9 +811,13 @@ fn collect_days(
             }
             _ => days.push(CalendarDay {
                 date,
-                dots: vec![CalendarDot { key, color }],
+                dots: vec![CalendarDot {
+                    key: key.clone(),
+                    color,
+                }],
                 extra: 0,
                 has_media: mc > 0,
+                category_keys: vec![key],
                 entries: vec![brief],
             }),
         }
@@ -1288,6 +1313,7 @@ mod tests {
         let day = &days[0];
         assert_eq!(day.dots.len(), 3); // 上限 3
         assert_eq!(day.extra, 2); // 5 类 → +2
+        assert_eq!(day.category_keys.len(), 5); // 完整分类不截断
         assert!(day.has_media);
     }
 

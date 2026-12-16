@@ -52,6 +52,13 @@ imap = "2"
 native-tls = "0.2"
 keyring = "2"
 
+# 移动端云备份：无 OpenSSL/keyring，改用纯 Rust 栈——rustls(ring) + webpki-roots 做 TLS，
+# 授权码/口令存应用私有目录文件。imap 关闭默认 TLS 特性，用 Client::new 直接接管 rustls 流。
+[target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
+imap = { version = "2", default-features = false }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "0.26"
+
 [features]
 # This feature is used for production builds or when a dev server is not used.
 # Do NOT remove manually, it is used by Tauri tooling.

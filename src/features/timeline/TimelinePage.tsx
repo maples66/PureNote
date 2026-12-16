@@ -31,15 +31,10 @@ type Row =
       key: string;
       day: DayGroup;
       side: "left" | "right";
-      hasCover: boolean;
     };
 
 const pad = (n: number) => String(n).padStart(2, "0");
 const isoOf = (dt: Date) => `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}`;
-
-function hasVisual(day: DayGroup): boolean {
-  return day.items.some((i) => i.coverKind === "image" || i.coverKind === "video");
-}
 
 /** 预览正文：按需取整篇，展示标题/封面/全文。 */
 function PreviewBody({ item }: { item: TimelineEntryDTO }) {
@@ -195,7 +190,6 @@ export default function TimelinePage({ onNavigate }: PageProps) {
         key: `d-${day.date}`,
         day,
         side: dayIndex % 2 === 0 ? "right" : "left",
-        hasCover: hasVisual(day),
       });
       dayIndex += 1;
     }
@@ -208,8 +202,8 @@ export default function TimelinePage({ onNavigate }: PageProps) {
         if (row.collapsed) return narrow ? 46 : 54;
         return narrow ? 64 : 90;
       }
-      if (narrow) return row.hasCover ? 204 : 188;
-      return row.hasCover ? 156 : 132;
+      // 卡片为固定尺寸（含上方分类胶囊所需留白），行高不再随内容变化
+      return narrow ? 250 : 188;
     },
     [narrow],
   );

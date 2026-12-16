@@ -25,9 +25,12 @@ export function hasIcon(name: string): boolean {
   return name in ICONS;
 }
 
-/** 取内联 SVG 源码，并把写死的宽高替换为 100% 以便 size 控制。 */
+/** 取内联 SVG 源码，剥离写死的宽高并替换为 100%，以便 size 精确控制（避免图标溢出按钮盒造成错位）。 */
 export function iconMarkup(name: string): string | null {
   const svg = ICONS[name];
   if (!svg) return null;
-  return svg.replace(/<svg([^>]*)>/i, '<svg$1 width="100%" height="100%">');
+  return svg.replace(/<svg([^>]*)>/i, (_m, attrs: string) => {
+    const cleaned = attrs.replace(/\s+(?:width|height)\s*=\s*"[^"]*"/gi, "");
+    return `<svg${cleaned} width="100%" height="100%">`;
+  });
 }

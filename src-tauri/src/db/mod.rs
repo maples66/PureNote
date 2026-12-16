@@ -8,6 +8,7 @@ use rusqlite::{params, Connection};
 use crate::error::AppError;
 use crate::time;
 
+pub mod memo;
 pub mod migrations;
 pub mod models;
 pub mod repository;
@@ -133,7 +134,7 @@ mod tests {
         assert!(snap.exists());
         let info = validate_snapshot(&snap).unwrap();
         assert!(info.integrity_ok);
-        assert_eq!(info.version, 2);
+        assert_eq!(info.version, 4);
         assert_eq!(info.entries, 1);
         assert_eq!(info.categories, 5);
         let _ = std::fs::remove_dir_all(&dir);

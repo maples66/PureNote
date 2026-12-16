@@ -1,5 +1,5 @@
-/* 无边框窗口框架：透明窗 + 自绘圆角 + 标题栏。
-   标题栏背景与内容同色、无 border-bottom，避免顶部「凸线」。 */
+/* 无边框窗口框架：透明窗 + 自绘圆角 + 覆盖式标题栏。
+   标题栏不占布局、透明、不带 border-bottom，避免顶部出现额外的条带/「凸线」。 */
 .sj-window {
   position: relative;
   height: 100vh;
@@ -23,31 +23,30 @@
 }
 
 .sj-titlebar {
-  flex: 0 0 auto;
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
   height: 40px;
   display: flex;
-  align-items: center;
-  background: var(--sj-surface);
+  align-items: stretch;
+  background: transparent;
   color: var(--sj-ink-2);
   -webkit-user-select: none;
   user-select: none;
-  position: relative;
-  z-index: 5;
-}
-.sj-titlebar-brand {
-  padding-left: 18px;
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: 0.5px;
-  color: var(--sj-ink-2);
+  z-index: 30;
+  pointer-events: none;
 }
 .sj-titlebar-fill {
   flex: 1;
   height: 100%;
+  pointer-events: auto;
 }
 .sj-titlebar-actions {
   display: flex;
   height: 100%;
+  margin-left: auto;
+  pointer-events: auto;
 }
 .sj-tb-btn {
   width: 46px;
@@ -69,10 +68,10 @@
   color: #fff;
 }
 
-/* 缩放手柄（透明热区，位于标题栏四边/四角） */
+/* 缩放手柄（透明热区，位于窗口四边/四角） */
 .sj-rz {
   position: absolute;
-  z-index: 6;
+  z-index: 40;
 }
 .sj-rz-n {
   top: 0;

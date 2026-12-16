@@ -22,7 +22,7 @@ test.describe("四档截图", () => {
       await page.setViewportSize({ width: w, height: 900 });
       await page.goto("/");
       await page.getByRole("button", { name: "设置" }).first().click();
-      await expect(page.getByText("界面外观")).toBeVisible();
+      await expect(page.getByLabel("主题").first()).toBeVisible();
       await page.screenshot({ path: join(OUT, `settings-${w}.png`), fullPage: false });
     });
   }
