@@ -4,13 +4,19 @@
 //! - **默认关闭 = 零外联**：`network_allowed(default)==false` 由单测固定；任何传输入口第一步都短路
 //!   `if !network_allowed(cfg) { return Err(Offline) }`，未开启绝不发起网络。
 //! - **内容离开设备前已 AEAD 加密**：本模块只搬运 `.sujianx`（逐对象 AES-256-GCM 密文 + 明文 header）。
-//! - **元数据最小泄露**：邮件主题只含「固定前缀 + 随机 snapshotId + 分片 i/n + 整包 sha256 + 字节数」，
-//!   不含用户名/设备名/日期明文（threat-model §6）。
+//! - **元数据最小泄露**：数据块邮件主题只含「固定前缀 + 块内容 SHA-256 + 字节数」，清单主题只含
+//!   「固定前缀 + 随机 snapshotId」，不含用户名/设备名/日期明文（threat-model §6）。
 //! - **授权码不入配置/日志**：账号邮箱存配置（日志侧 `logging::redact` 兜底遮蔽），IMAP/SMTP 授权码
 //!   存系统凭据管理器（keyring），仅运行期取出。
 //! - **失败不影响本地**：上传/下载失败返回错误，本地库与快照不受影响；恢复仍走 staging→预览→确认。
 //!
-//! 真实网络收发属 M0-03 发布闸门，需在用户填入可用授权码后自测；纯逻辑（分片/主题/重组/保留）有单测覆盖。
+//! 备份模型（CDC 内容定义分块）：
+//! - 数据层：把 `.sujianx` 的每个 ZIP 成员分别按 CDC 切成数据块（默认 1MiB～4MiB），块以内容
+//!   SHA-256 为唯一标识，一块一封邮件；只上传云端实际缺失的块。
+//! - 索引层：manifest 记录「当前快照由哪些成员、按什么顺序的块哈希组成」；所有块就位后才发布新清单。
+//! - 恢复：读取最新清单，按哈希取回并校验每块（长度 + SHA-256），拼接各成员还原 ZIP。
+//!
+//! 真实网络收发属 M0-03 发布闸门，需在用户填入可用授权码后自测；纯逻辑（CDC/主题/清单/保留）有单测覆盖。
 
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
 use serde::{Deserialize, Serialize};
@@ -50,7 +56,7 @@ pub struct BackupConfig {
     pub smtp_port: u16,
     /// 邮件主题固定前缀（不含个人信息）。
     pub prefix: String,
-    /// 每分片原始字节上限（base64 后约 ×1.37）。
+    /// CDC 单块原始字节上限（min = max/4，avg = max/2；base64 后约 ×1.37）。
     pub max_shard_bytes: usize,
     /// 远端保留最近 N 个快照，超出删最旧。
     pub keep_snapshots: usize,
@@ -99,7 +105,7 @@ impl BackupConfig {
             return Err(AppError::Validation("端口无效"));
         }
         if self.max_shard_bytes < 1024 {
-            return Err(AppError::Validation("分片大小过小"));
+            return Err(AppError::Validation("数据块大小过小（至少 1024 字节）"));
         }
         if self.keep_snapshots == 0 {
             return Err(AppError::Validation("至少保留 1 份快照"));
@@ -117,32 +123,70 @@ pub fn network_allowed(cfg: &BackupConfig) -> bool {
 // 纯逻辑（可单测，无网络）
 // ---------------------------------------------------------------------------
 
-/// 一个分片：1-based 序号、总数、原始字节。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Shard {
-    pub index: usize,
-    pub total: usize,
-    pub data: Vec<u8>,
+/// 当前 manifest 格式版本。
+pub const MANIFEST_VERSION: u32 = 1;
+
+/// 由 `max_shard_bytes` 派生 CDC 参数 `(min, avg, max)`：min = max/4，avg = max/2。
+pub fn chunk_params(max: usize) -> (usize, usize, usize) {
+    let max = max.max(4);
+    let min = (max / 4).max(1);
+    let avg = (max / 2).max(min);
+    (min, avg, max)
 }
 
-/// 把整包字节按 `max` 切分为若干分片；空输入产出一个空分片（total=1）。
-pub fn shard_bytes(bytes: &[u8], max: usize) -> Vec<Shard> {
-    let max = max.max(1);
-    let total = ((bytes.len() + max - 1) / max).max(1);
-    let mut out = Vec::with_capacity(total);
-    for (i, chunk) in bytes.chunks(max).enumerate() {
-        out.push(Shard {
-            index: i + 1,
-            total,
-            data: chunk.to_vec(),
-        });
-    }
-    if out.is_empty() {
-        out.push(Shard {
-            index: 1,
-            total: 1,
-            data: Vec::new(),
-        });
+/// 确定性 Gear 查找表（固定种子 splitmix64 生成）：跨平台稳定、无随机性。
+fn gear_table() -> &'static [u64; 256] {
+    static TABLE: OnceLock<[u64; 256]> = OnceLock::new();
+    TABLE.get_or_init(|| {
+        let mut out = [0u64; 256];
+        let mut state: u64 = 0x9e37_79b9_7f4a_7c15;
+        for slot in out.iter_mut() {
+            state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+            let mut z = state;
+            z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+            *slot = z ^ (z >> 31);
+        }
+        out
+    })
+}
+
+/// 对 `data` 做确定性 CDC 分块，返回按序的 `(起始偏移, 长度)`。
+/// 切点由内容 rolling hash 决定：块长落在 `[min, max]`，期望约 `avg`；空输入返回空列表。
+/// 相同内容的成员即使在别处插入/删除字节，边界也能重新同步，从而复用已有块。
+pub fn cdc_ranges(data: &[u8], max: usize) -> Vec<(usize, usize)> {
+    let (min, avg, max) = chunk_params(max);
+    // 期望在 min 之后再走 avg-min 字节命中切点（掩码取 2^k-1）。
+    let gap = avg.saturating_sub(min).max(1);
+    let mask = (gap.next_power_of_two() - 1) as u64;
+    let gear = gear_table();
+    let n = data.len();
+    let mut out = Vec::new();
+    let mut start = 0usize;
+    while start < n {
+        let remaining = n - start;
+        let len = if remaining <= min {
+            remaining
+        } else {
+            let limit = remaining.min(max);
+            let mut cut = limit;
+            let mut h = 0u64;
+            for k in 0..min {
+                h = (h << 1).wrapping_add(gear[data[start + k] as usize]);
+            }
+            let mut i = min;
+            while i < limit {
+                if h & mask == 0 {
+                    cut = i;
+                    break;
+                }
+                h = (h << 1).wrapping_add(gear[data[start + i] as usize]);
+                i += 1;
+            }
+            cut
+        };
+        out.push((start, len));
+        start += len;
     }
     out
 }
@@ -158,53 +202,80 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
     s
 }
 
-/// 主题格式：`<prefix> <snapshotId> <index>/<total> <bundleSha256> <bundleLen>`。
-/// 全部为随机/哈希/计数，不含用户名、设备名、日期明文（threat-model §6）。
-pub fn make_subject(
-    prefix: &str,
-    snapshot_id: &str,
-    index: usize,
-    total: usize,
-    bundle_sha256: &str,
-    bundle_len: u64,
-) -> String {
-    format!("{prefix} {snapshot_id} {index}/{total} {bundle_sha256} {bundle_len}")
+/// 数据块邮件主题：`<prefix> CHUNK <sha256> <len>`；仅块哈希与字节数，不含个人信息。
+pub fn make_chunk_subject(prefix: &str, hash: &str, len: u64) -> String {
+    format!("{prefix} CHUNK {hash} {len}")
 }
 
-/// 主题解析结果。
+/// 数据块主题解析结果。
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SubjectMeta {
+pub struct ChunkMeta {
+    pub hash: String,
+    pub len: u64,
+}
+
+/// 解析数据块主题；不匹配前缀或字段非法返回 None（容忍邮箱里其它邮件）。
+pub fn parse_chunk_subject(prefix: &str, subject: &str) -> Option<ChunkMeta> {
+    let rest = subject.strip_prefix(prefix)?.strip_prefix(" CHUNK ")?;
+    let mut it = rest.split_whitespace();
+    let hash = it.next()?.to_ascii_lowercase();
+    let len = it.next()?.parse::<u64>().ok()?;
+    if it.next().is_some() {
+        return None;
+    }
+    if hash.len() != 64 || !hash.chars().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    Some(ChunkMeta { hash, len })
+}
+
+/// 清单里的一个数据块引用（hash + 字节数）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChunkRef {
+    pub hash: String,
+    pub size: u64,
+}
+
+/// 清单里的一个 ZIP 成员：按顺序引用其数据块。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MemberRef {
+    pub name: String,
+    pub size: u64,
+    pub chunks: Vec<ChunkRef>,
+}
+
+/// 快照清单：记录当前备份由哪些成员、按什么顺序的块哈希组成（不含数据本体）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Manifest {
+    #[serde(default = "manifest_version_default")]
+    pub version: u32,
     pub snapshot_id: String,
-    pub index: usize,
-    pub total: usize,
-    pub bundle_sha256: String,
+    pub encrypted: bool,
+    pub members: Vec<MemberRef>,
     pub bundle_len: u64,
 }
 
-/// 解析主题；不匹配前缀或字段非法返回 None（容忍邮箱里其它邮件）。
-pub fn parse_subject(prefix: &str, subject: &str) -> Option<SubjectMeta> {
-    let rest = subject.strip_prefix(prefix)?.strip_prefix(' ')?;
-    let mut it = rest.split_whitespace();
-    let snapshot_id = it.next()?.to_string();
-    let frac = it.next()?;
-    let (a, b) = frac.split_once('/')?;
-    let index = a.parse::<usize>().ok()?;
-    let total = b.parse::<usize>().ok()?;
-    let bundle_sha256 = it.next()?.to_string();
-    let bundle_len = it.next()?.parse::<u64>().ok()?;
-    if index == 0 || total == 0 || index > total {
-        return None;
+fn manifest_version_default() -> u32 {
+    MANIFEST_VERSION
+}
+
+/// 清单邮件主题：`<prefix> MANIFEST <snapshotId>`。
+pub fn manifest_subject(prefix: &str, snapshot_id: &str) -> String {
+    format!("{prefix} MANIFEST {snapshot_id}")
+}
+
+/// 解析清单主题，返回 snapshotId；非清单返回 None。
+pub fn parse_manifest_subject(prefix: &str, subject: &str) -> Option<String> {
+    let rest = subject.strip_prefix(prefix)?.strip_prefix(" MANIFEST ")?;
+    let sid = rest.trim();
+    if sid.is_empty() || sid.contains(' ') {
+        None
+    } else {
+        Some(sid.to_string())
     }
-    if bundle_sha256.len() != 64 || !bundle_sha256.chars().all(|c| c.is_ascii_hexdigit()) {
-        return None;
-    }
-    Some(SubjectMeta {
-        snapshot_id,
-        index,
-        total,
-        bundle_sha256,
-        bundle_len,
-    })
 }
 
 /// 渲染用于 IMAP APPEND 的完整 RFC822 字节（CRLF 行尾，body 为 base64 76 列折行）。
@@ -247,46 +318,59 @@ pub fn decode_message(raw: &[u8]) -> Option<(String, Vec<u8>)> {
     Some((subject, data))
 }
 
-/// 一个已下载分片（含元数据与解码后的原始字节）。
-#[derive(Debug, Clone)]
-pub struct Part {
-    pub meta: SubjectMeta,
-    pub data: Vec<u8>,
+/// 汇总单个清单引用的全部块哈希（按唯一块计）。
+pub fn all_chunk_hashes(manifest: &Manifest) -> std::collections::HashSet<String> {
+    let mut set = std::collections::HashSet::new();
+    for member in &manifest.members {
+        for c in &member.chunks {
+            set.insert(c.hash.clone());
+        }
+    }
+    set
 }
 
-/// 把同一快照的分片按序重组并校验整包 sha256 与长度。缺片/校验失败返回错误。
-pub fn reassemble(parts: &[Part]) -> Result<Vec<u8>, AppError> {
-    let Some(first) = parts.first() else {
-        return Err(AppError::ValidationMsg("没有可重组的分片".into()));
-    };
-    let total = first.meta.total;
-    let snapshot_id = first.meta.snapshot_id.clone();
-    let mut slots: Vec<Option<&Vec<u8>>> = vec![None; total];
-    for p in parts {
-        if p.meta.snapshot_id != snapshot_id || p.meta.total != total {
-            return Err(AppError::ValidationMsg("分片不属于同一快照".into()));
-        }
-        if p.meta.index == 0 || p.meta.index > total {
-            return Err(AppError::ValidationMsg("分片序号越界".into()));
-        }
-        slots[p.meta.index - 1] = Some(&p.data);
+/// 汇总 manifests 引用的全部块哈希（GC 用）。
+pub fn referenced_chunks(manifests: &[Manifest]) -> std::collections::HashSet<String> {
+    let mut set = std::collections::HashSet::new();
+    for m in manifests {
+        set.extend(all_chunk_hashes(m));
     }
-    let mut out = Vec::with_capacity(first.meta.bundle_len as usize);
-    for (i, slot) in slots.iter().enumerate() {
-        match slot {
-            Some(d) => out.extend_from_slice(d),
-            None => {
-                return Err(AppError::ValidationMsg(format!("缺少第 {} 个分片", i + 1)));
-            }
+    set
+}
+
+/// 按清单顺序用已取回的块拼接成员内容，并校验每块长度 + SHA-256 与成员总长度。
+pub fn assemble_member(
+    member: &MemberRef,
+    chunks: &std::collections::HashMap<String, Vec<u8>>,
+) -> Result<Vec<u8>, AppError> {
+    let mut out = Vec::with_capacity(member.size as usize);
+    for c in &member.chunks {
+        let data = chunks
+            .get(&c.hash)
+            .ok_or_else(|| AppError::ValidationMsg(format!("缺少数据块 {}", c.hash)))?;
+        if data.len() as u64 != c.size {
+            return Err(AppError::ValidationMsg(format!(
+                "数据块 {} 长度不符（期望 {}，实际 {}）",
+                c.hash,
+                c.size,
+                data.len()
+            )));
         }
+        if sha256_hex(data) != c.hash {
+            return Err(AppError::ValidationMsg(format!(
+                "数据块 {} 校验失败，数据可能被篡改",
+                c.hash
+            )));
+        }
+        out.extend_from_slice(data);
     }
-    if out.len() as u64 != first.meta.bundle_len {
-        return Err(AppError::ValidationMsg("重组字节数与清单不符".into()));
-    }
-    if sha256_hex(&out) != first.meta.bundle_sha256 {
-        return Err(AppError::ValidationMsg(
-            "整包校验失败，数据可能不完整或被篡改".into(),
-        ));
+    if out.len() as u64 != member.size {
+        return Err(AppError::ValidationMsg(format!(
+            "成员 {} 长度与清单不符（期望 {}，实际 {}）",
+            member.name,
+            member.size,
+            out.len()
+        )));
     }
     Ok(out)
 }
@@ -350,14 +434,16 @@ pub fn save_config(conn: &rusqlite::Connection, cfg: &BackupConfig) -> Result<()
     Ok(())
 }
 
-const OBJ_INDEX_KEY: &str = "cloud_obj_index";
+const CHUNK_INDEX_KEY: &str = "cloud_chunk_index";
+/// 旧版（v2 对象寻址）索引键，仅用于清理。
+const LEGACY_OBJ_INDEX_KEY: &str = "cloud_obj_index";
 
-/// 读取本地已上传对象 hash 索引（缺省空集）。
-pub fn load_obj_index(conn: &rusqlite::Connection) -> std::collections::HashSet<String> {
+/// 读取本地已记录的数据块 hash 索引（缺省空集；仅作上传提示，最终以云端扫描为准）。
+pub fn load_chunk_index(conn: &rusqlite::Connection) -> std::collections::HashSet<String> {
     let row: Option<String> = conn
         .query_row(
             "SELECT value_json FROM settings WHERE key=?1",
-            [OBJ_INDEX_KEY],
+            [CHUNK_INDEX_KEY],
             |r| r.get(0),
         )
         .unwrap_or(None);
@@ -369,8 +455,8 @@ pub fn load_obj_index(conn: &rusqlite::Connection) -> std::collections::HashSet<
     }
 }
 
-/// 保存本地对象 hash 索引。
-pub fn save_obj_index(
+/// 保存本地数据块 hash 索引。
+pub fn save_chunk_index(
     conn: &rusqlite::Connection,
     set: &std::collections::HashSet<String>,
 ) -> Result<(), AppError> {
@@ -380,16 +466,19 @@ pub fn save_obj_index(
         serde_json::to_string(&v).map_err(|e| AppError::Internal(format!("idx enc: {e}")))?;
     conn.execute(
         "INSERT OR REPLACE INTO settings(key,value_json,updated_at) VALUES(?1,?2,?3)",
-        rusqlite::params![OBJ_INDEX_KEY, json, crate::time::now_ms()],
+        rusqlite::params![CHUNK_INDEX_KEY, json, crate::time::now_ms()],
     )
     .map_err(|e| AppError::Internal(format!("idx save: {e}")))?;
     Ok(())
 }
 
-/// 清空本地对象索引（彻底清理云端后调用，令下次全量重传）。
-pub fn clear_obj_index(conn: &rusqlite::Connection) -> Result<(), AppError> {
-    conn.execute("DELETE FROM settings WHERE key=?1", [OBJ_INDEX_KEY])
-        .map_err(|e| AppError::Internal(format!("idx clear: {e}")))?;
+/// 清空本地块索引（彻底清理云端 / 全量重传时调用），并移除旧版索引键。
+pub fn clear_chunk_index(conn: &rusqlite::Connection) -> Result<(), AppError> {
+    conn.execute(
+        "DELETE FROM settings WHERE key=?1 OR key=?2",
+        rusqlite::params![CHUNK_INDEX_KEY, LEGACY_OBJ_INDEX_KEY],
+    )
+    .map_err(|e| AppError::Internal(format!("idx clear: {e}")))?;
     Ok(())
 }
 
@@ -628,52 +717,18 @@ fn ensure_folder(sess: &mut ImapSession, folder: &str) -> Result<(), AppError> {
     Ok(())
 }
 
-// ================= v2 对象寻址增量云备份 =================
-// 思路：把备份 ZIP 拆成「成员对象」，每个对象按内容 sha256 命名上传；已存在（本地索引命中）
-// 的对象跳过，只传新增/变更对象（媒体不变则不传），再传一份清单(manifest)引用这些对象。
-// 恢复时按清单取回全部对象、重建 ZIP，复用既有解密/导入逻辑。加密包媒体密文已改为确定性，
-// 故未变媒体跨备份稳定、可去重。
+// ================= CDC 内容定义分块 + 清单云备份 =================
+// 数据层：把备份 ZIP 的每个成员分别按 CDC 切成块（默认 1MiB～4MiB），块以内容 SHA-256 命名，
+// 一块一封邮件；只上传云端实际缺失的块（内容相同的块跨快照、跨成员复用）。
+// 索引层：manifest 记录「当前快照由哪些成员、按什么顺序的块哈希组成」；所有块上传成功后才发布
+// 新清单，保证清单永不指向缺失块。恢复时按清单取回校验每块（长度 + SHA-256）、拼接成员重建
+// ZIP，复用既有解密/导入逻辑。
 
-/// ZIP 成员（对象）：名称、内容 sha256、原始字节。
+/// ZIP 成员：名称、内容 sha256、原始字节。
 pub struct BundleMember {
     pub name: String,
     pub hash: String,
     pub bytes: Vec<u8>,
-}
-
-/// 清单里对某成员的引用。
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct MemberRef {
-    pub name: String,
-    pub hash: String,
-    pub size: u64,
-}
-
-/// 快照清单：引用哪些成员对象。
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Manifest {
-    pub snapshot_id: String,
-    pub encrypted: bool,
-    pub members: Vec<MemberRef>,
-    pub bundle_len: u64,
-}
-
-/// 清单邮件主题：`<prefix> MANIFEST <snapshotId>`。
-pub fn manifest_subject(prefix: &str, snapshot_id: &str) -> String {
-    format!("{prefix} MANIFEST {snapshot_id}")
-}
-
-/// 解析清单主题，返回 snapshotId；非清单返回 None。
-pub fn parse_manifest_subject(prefix: &str, subject: &str) -> Option<String> {
-    let rest = subject.strip_prefix(prefix)?.strip_prefix(" MANIFEST ")?;
-    let sid = rest.trim();
-    if sid.is_empty() || sid.contains(' ') {
-        None
-    } else {
-        Some(sid.to_string())
-    }
 }
 
 /// 从 ZIP 字节枚举成员（名称、内容 sha256、原始字节）。
@@ -722,20 +777,68 @@ pub fn rebuild_zip(members: &[(String, Vec<u8>)]) -> Result<Vec<u8>, AppError> {
     Ok(buf.into_inner())
 }
 
-/// 计划上传：返回 hash 不在 `known` 集合中的成员索引。
-pub fn plan_upload(
+/// 对 ZIP 成员分别做 CDC 分块并生成清单。
+/// 返回 `(manifest, 去重后的块哈希顺序列表, 块哈希 → 块字节)`。
+pub fn build_manifest(
     members: &[BundleMember],
+    snapshot_id: &str,
+    encrypted: bool,
+    max: usize,
+) -> (
+    Manifest,
+    Vec<String>,
+    std::collections::HashMap<String, Vec<u8>>,
+) {
+    let mut chunk_data: std::collections::HashMap<String, Vec<u8>> =
+        std::collections::HashMap::new();
+    let mut chunk_order: Vec<String> = Vec::new();
+    let mut refs: Vec<MemberRef> = Vec::with_capacity(members.len());
+    let mut total = 0u64;
+    for m in members {
+        let mut chunks: Vec<ChunkRef> = Vec::new();
+        for (start, len) in cdc_ranges(&m.bytes, max) {
+            let slice = &m.bytes[start..start + len];
+            let hash = sha256_hex(slice);
+            if !chunk_data.contains_key(&hash) {
+                chunk_data.insert(hash.clone(), slice.to_vec());
+                chunk_order.push(hash.clone());
+            }
+            chunks.push(ChunkRef {
+                hash,
+                size: len as u64,
+            });
+        }
+        total += m.bytes.len() as u64;
+        refs.push(MemberRef {
+            name: m.name.clone(),
+            size: m.bytes.len() as u64,
+            chunks,
+        });
+    }
+    let manifest = Manifest {
+        version: MANIFEST_VERSION,
+        snapshot_id: snapshot_id.to_string(),
+        encrypted,
+        members: refs,
+        bundle_len: total,
+    };
+    (manifest, chunk_order, chunk_data)
+}
+
+/// 计划上传：返回不在 `known` 集合中的块哈希（保持输入顺序）。
+pub fn plan_upload(
+    hashes: &[String],
     known: &std::collections::HashSet<String>,
-) -> Vec<usize> {
-    members
+) -> Vec<String> {
+    hashes
         .iter()
-        .enumerate()
-        .filter(|(_, m)| !known.contains(&m.hash))
-        .map(|(i, _)| i)
+        .filter(|h| !known.contains(*h))
+        .cloned()
         .collect()
 }
 
-/// 上传回执。
+/// 上传回执。`uploaded`/`skipped` 按数据块计，`parts` 为本次上传邮件数（数据块 + 清单），
+/// `bytes` 为整包原始字节数。
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TransmitReport {
@@ -747,8 +850,9 @@ pub struct TransmitReport {
     pub skipped: usize,
 }
 
-/// 增量上传：枚举成员 → 只上传未存在的对象 → 上传清单 → 保留策略。
-/// `known`＝本地已上传对象 hash 集合；返回回执 + 本次新增 hash（供上层持久化索引）。
+/// 增量上传：枚举成员 → CDC 分块 → 扫描云端已有块 → 只上传缺失块 → 全部成功后发布清单 → 保留策略。
+/// `known`＝本地已记录块 hash 集合（仅作提示，最终以云端实际存在的块为准，避免索引过期漏传）；
+/// 返回回执 + 本次新增块 hash（供上层持久化索引）。
 pub fn upload_incremental(
     cfg: &BackupConfig,
     auth: &str,
@@ -757,49 +861,47 @@ pub fn upload_incremental(
     mut on_progress: impl FnMut(usize, usize),
 ) -> Result<(TransmitReport, Vec<String>), AppError> {
     require_net(cfg)?;
-    // v2 增量依赖 IMAP 的 APPEND/SEARCH/FETCH（SMTP 无法检索/取回对象），统一走 IMAP 通道。
+    // 增量依赖 IMAP 的 APPEND/SEARCH/FETCH（SMTP 无法检索/取回块），统一走 IMAP 通道。
     let members = enumerate_members(bundle)?;
     let snapshot_id = uuid::Uuid::new_v4().simple().to_string();
     let encrypted = members.iter().any(|m| m.name == "header.json");
     let total_size: u64 = members.iter().map(|m| m.bytes.len() as u64).sum();
-    let refs: Vec<MemberRef> = members
-        .iter()
-        .map(|m| MemberRef {
-            name: m.name.clone(),
-            hash: m.hash.clone(),
-            size: m.bytes.len() as u64,
-        })
-        .collect();
-    let manifest = Manifest {
-        snapshot_id: snapshot_id.clone(),
-        encrypted,
-        members: refs,
-        bundle_len: total_size,
-    };
+    let (manifest, chunk_order, chunk_data) =
+        build_manifest(&members, &snapshot_id, encrypted, cfg.max_shard_bytes);
 
-    let to_upload = plan_upload(&members, known);
-    let total_units = to_upload.len() + 1; // +1 清单
+    let mut client = imap_login(cfg, auth)?;
+    ensure_folder(&mut client, &cfg.folder)?;
+    let remote = scan_index(&mut client, &cfg.prefix)?;
+
+    // 云端实际不存在的块才上传；本地索引仅作提示（本地以为有但云端已被回收时仍需重传）。
+    let remote_hashes: std::collections::HashSet<String> =
+        remote.chunks.keys().cloned().collect();
+    let upload_hashes: Vec<String> = plan_upload(&chunk_order, &remote_hashes);
+    let stale_hint = upload_hashes.iter().filter(|h| known.contains(*h)).count();
+    if stale_hint > 0 {
+        tracing::warn!("本地块索引有 {stale_hint} 项与云端不一致，已按云端扫描结果重新上传");
+    }
+
+    let total_units = upload_hashes.len() + 1; // +1 清单
     let mut done = 0usize;
     let mut parts = 0usize;
     let mut new_hashes: Vec<String> = Vec::new();
 
-    let mut client = imap_login(cfg, auth)?;
-    ensure_folder(&mut client, &cfg.folder)?;
-    for &idx in &to_upload {
-        let m = &members[idx];
-        let mlen = m.bytes.len() as u64;
-        for sh in shard_bytes(&m.bytes, cfg.max_shard_bytes) {
-            let subject = make_subject(&cfg.prefix, &m.hash, sh.index, sh.total, &m.hash, mlen);
-            let raw = render_message(&cfg.email, &subject, &sh.data);
-            client
-                .append(&cfg.folder, &raw)
-                .map_err(|e| AppError::NetworkMsg(format!("imap append: {e}")))?;
-            parts += 1;
-        }
-        new_hashes.push(m.hash.clone());
+    for hash in &upload_hashes {
+        let data = chunk_data
+            .get(hash)
+            .ok_or_else(|| AppError::Internal(format!("缺少本地块数据 {hash}")))?;
+        let subject = make_chunk_subject(&cfg.prefix, hash, data.len() as u64);
+        let raw = render_message(&cfg.email, &subject, data);
+        client
+            .append(&cfg.folder, &raw)
+            .map_err(|e| AppError::NetworkMsg(format!("imap append chunk: {e}")))?;
+        parts += 1;
+        new_hashes.push(hash.clone());
         done += 1;
         on_progress(done, total_units);
     }
+    // 所有块就位后才发布清单（原子发布；上传中途失败不会留下指向缺失块的清单）。
     let mj = serde_json::to_vec(&manifest)
         .map_err(|e| AppError::Internal(format!("manifest enc: {e}")))?;
     let mraw = render_message(
@@ -810,6 +912,7 @@ pub fn upload_incremental(
     client
         .append(&cfg.folder, &mraw)
         .map_err(|e| AppError::NetworkMsg(format!("imap append manifest: {e}")))?;
+    parts += 1;
     done += 1;
     on_progress(done, total_units);
     let _ = client.logout();
@@ -824,8 +927,8 @@ pub fn upload_incremental(
             provider_used: "imap".to_string(),
             parts,
             bytes: total_size,
-            uploaded: to_upload.len(),
-            skipped: members.len() - to_upload.len(),
+            uploaded: upload_hashes.len(),
+            skipped: chunk_order.len() - upload_hashes.len(),
         },
         new_hashes,
     ))
@@ -838,10 +941,11 @@ fn raw_with_stub(header_bytes: &[u8]) -> Vec<u8> {
     v
 }
 
-/// 云端索引：清单 (uid, snapshotId, date) 与 对象 hash → 分片 uid 列表。
+/// 云端索引：清单 (uid, snapshotId, date)、数据块 hash → 邮件 uid 列表、旧版残留邮件 uid。
 struct CloudIndex {
     manifests: Vec<(u32, String, i64)>,
-    objects: std::collections::HashMap<String, Vec<u32>>,
+    chunks: std::collections::HashMap<String, Vec<u32>>,
+    legacy: Vec<u32>,
 }
 
 /// 取一封邮件完整正文，解码为 (subject, body)。
@@ -871,8 +975,10 @@ fn fetch_manifest(
     serde_json::from_slice::<Manifest>(&data).ok()
 }
 
-/// 一次扫描建立云端索引：`uid_search("ALL")` + 逐封抓 header 分类。
+/// 一次扫描建立云端索引：`uid_search("ALL")` + 批量抓 header 分类。
 /// 不使用 QQ 不可靠的 SUBJECT 搜索——这是「能上传却列不到备份」的根因。
+/// 只抓 Subject 与 INTERNALDATE（批量 UID FETCH 减少往返），按主题分类：
+/// 清单 / 数据块 / 旧版残留（前缀匹配但格式不识别，仅用于彻底清理）。
 fn scan_index(client: &mut ImapSession, prefix: &str) -> Result<CloudIndex, AppError> {
     let uids: Vec<u32> = client
         .uid_search("ALL")
@@ -880,30 +986,44 @@ fn scan_index(client: &mut ImapSession, prefix: &str) -> Result<CloudIndex, AppE
         .into_iter()
         .collect();
     let mut manifests: Vec<(u32, String, i64)> = Vec::new();
-    let mut objects: std::collections::HashMap<String, Vec<u32>> = std::collections::HashMap::new();
-    for uid in uids {
+    let mut chunks: std::collections::HashMap<String, Vec<u32>> = std::collections::HashMap::new();
+    let mut legacy: Vec<u32> = Vec::new();
+    let legacy_prefix = format!("{prefix} ");
+    for batch in uids.chunks(100) {
+        let set = batch
+            .iter()
+            .map(|u| u.to_string())
+            .collect::<Vec<_>>()
+            .join(",");
         let fetches = client
             .uid_fetch(
-                uid.to_string().as_str(),
-                "(BODY.PEEK[HEADER.FIELDS (SUBJECT)] INTERNALDATE)",
+                set.as_str(),
+                "(UID BODY.PEEK[HEADER.FIELDS (SUBJECT)] INTERNALDATE)",
             )
             .map_err(|e| AppError::NetworkMsg(format!("imap fetch: {e}")))?;
         for f in fetches.iter() {
+            let Some(uid) = f.uid else { continue };
             let date_ms = f.internal_date().map(|d| d.timestamp_millis()).unwrap_or(0);
-            let raw = f.header().unwrap_or(&[]).to_vec();
-            if let Some((subject, _)) = decode_message(&raw_with_stub(&raw)) {
+            let raw = f.header().unwrap_or(&[]);
+            if let Some((subject, _)) = decode_message(&raw_with_stub(raw)) {
                 if let Some(sid) = parse_manifest_subject(prefix, &subject) {
                     manifests.push((uid, sid, date_ms));
-                } else if let Some(meta) = parse_subject(prefix, &subject) {
-                    objects.entry(meta.snapshot_id).or_default().push(uid);
+                } else if let Some(meta) = parse_chunk_subject(prefix, &subject) {
+                    chunks.entry(meta.hash).or_default().push(uid);
+                } else if subject.starts_with(&legacy_prefix) {
+                    legacy.push(uid);
                 }
             }
         }
     }
-    Ok(CloudIndex { manifests, objects })
+    Ok(CloudIndex {
+        manifests,
+        chunks,
+        legacy,
+    })
 }
 
-/// 列出远端快照（读清单 + 判定对象完整性），按日期新→旧。
+/// 列出远端快照（读清单 + 按引用的数据块判定完整性），按日期新→旧。
 pub fn list_remote(cfg: &BackupConfig, auth: &str) -> Result<Vec<RemoteSnapshot>, AppError> {
     require_net(cfg)?;
     let mut client = imap_login(cfg, auth)?;
@@ -915,17 +1035,17 @@ pub fn list_remote(cfg: &BackupConfig, auth: &str) -> Result<Vec<RemoteSnapshot>
     let mut out: Vec<RemoteSnapshot> = Vec::new();
     for (uid, sid, date_ms) in &idx.manifests {
         if let Some(m) = fetch_manifest(&mut client, *uid, &cfg.prefix, sid) {
-            let total = m.members.len();
-            let have = m
-                .members
+            let refs = all_chunk_hashes(&m);
+            let total = refs.len();
+            let have = refs
                 .iter()
-                .filter(|r| idx.objects.contains_key(&r.hash))
+                .filter(|h| idx.chunks.contains_key(*h))
                 .count();
             out.push(RemoteSnapshot {
                 snapshot_id: sid.clone(),
                 total,
                 have,
-                complete: total > 0 && have >= total,
+                complete: have >= total,
                 bundle_len: m.bundle_len,
                 date_ms: *date_ms,
             });
@@ -936,7 +1056,7 @@ pub fn list_remote(cfg: &BackupConfig, auth: &str) -> Result<Vec<RemoteSnapshot>
     Ok(out)
 }
 
-/// 下载指定快照：扫描索引 → 取清单 → 按 UID 取回全部对象 → 重建 ZIP 字节。
+/// 下载指定快照：扫描索引 → 取清单 → 按哈希取回全部数据块并校验 → 拼接成员 → 重建 ZIP 字节。
 pub fn fetch_bundle(
     cfg: &BackupConfig,
     auth: &str,
@@ -958,28 +1078,37 @@ pub fn fetch_bundle(
         })?;
     let manifest = fetch_manifest(&mut client, muid, &cfg.prefix, snapshot_id)
         .ok_or(AppError::Validation("清单解析失败，云端数据可能不完整"))?;
-    let mut members: Vec<(String, Vec<u8>)> = Vec::new();
-    for r in &manifest.members {
-        let uids = idx.objects.get(&r.hash).cloned().unwrap_or_default();
-        let mut parts: Vec<Part> = Vec::new();
+    let mut chunks: std::collections::HashMap<String, Vec<u8>> =
+        std::collections::HashMap::new();
+    for hash in all_chunk_hashes(&manifest) {
+        let uids = idx.chunks.get(&hash).cloned().unwrap_or_default();
+        let mut got: Option<Vec<u8>> = None;
         for uid in uids {
             if let Some((subject, data)) = fetch_body(&mut client, uid) {
-                if let Some(meta) = parse_subject(&cfg.prefix, &subject) {
-                    if meta.snapshot_id == r.hash {
-                        parts.push(Part { meta, data });
-                    }
+                let ok_meta = parse_chunk_subject(&cfg.prefix, &subject)
+                    .map(|m| m.hash == hash && m.len == data.len() as u64)
+                    .unwrap_or(false);
+                if ok_meta && sha256_hex(&data) == hash {
+                    got = Some(data);
+                    break;
                 }
             }
         }
-        let bytes = reassemble(&parts)
-            .map_err(|e| AppError::ValidationMsg(format!("对象 {} 取回不完整：{e:?}", r.hash)))?;
-        members.push((r.name.clone(), bytes));
+        let data = got.ok_or_else(|| {
+            AppError::ValidationMsg(format!("云端缺少数据块 {hash}，备份不完整"))
+        })?;
+        chunks.insert(hash, data);
+    }
+    let mut members: Vec<(String, Vec<u8>)> = Vec::new();
+    for m in &manifest.members {
+        let bytes = assemble_member(m, &chunks)?;
+        members.push((m.name.clone(), bytes));
     }
     let _ = client.logout();
     rebuild_zip(&members)
 }
 
-/// 删除指定快照的清单，并回收不再被引用的孤儿对象。返回删除的邮件数。
+/// 删除指定快照的清单，并回收不再被任何现存清单引用的孤儿数据块。返回删除的邮件数。
 pub fn delete_remote(cfg: &BackupConfig, auth: &str, snapshot_id: &str) -> Result<usize, AppError> {
     require_net(cfg)?;
     let mut client = imap_login(cfg, auth)?;
@@ -997,7 +1126,7 @@ pub fn delete_remote(cfg: &BackupConfig, auth: &str, snapshot_id: &str) -> Resul
         let _ = client.uid_store(uid.to_string(), "+FLAGS (\\Deleted)");
         n += 1;
     }
-    // 保留清单引用的对象集合
+    // 保留清单引用的数据块集合
     let mut referenced: std::collections::HashSet<String> = std::collections::HashSet::new();
     for (uid, sid, _) in idx
         .manifests
@@ -1005,12 +1134,10 @@ pub fn delete_remote(cfg: &BackupConfig, auth: &str, snapshot_id: &str) -> Resul
         .filter(|(_, sid, _)| sid != snapshot_id)
     {
         if let Some(m) = fetch_manifest(&mut client, *uid, &cfg.prefix, sid) {
-            for r in &m.members {
-                referenced.insert(r.hash.clone());
-            }
+            referenced.extend(all_chunk_hashes(&m));
         }
     }
-    for (hash, uids) in &idx.objects {
+    for (hash, uids) in &idx.chunks {
         if !referenced.contains(hash) {
             for uid in uids {
                 let _ = client.uid_store(uid.to_string(), "+FLAGS (\\Deleted)");
@@ -1042,7 +1169,7 @@ pub fn prune_remote(cfg: &BackupConfig, auth: &str, keep: usize) -> Result<usize
     Ok(removed)
 }
 
-/// 彻底清理：删除本文件夹内所有本应用备份邮件（清单 + 对象），返回删除数。
+/// 彻底清理：删除本文件夹内所有本应用备份邮件（清单 + 数据块 + 旧版残留），返回删除数。
 pub fn prune_all_remote(cfg: &BackupConfig, auth: &str) -> Result<usize, AppError> {
     require_net(cfg)?;
     let mut client = imap_login(cfg, auth)?;
@@ -1052,15 +1179,20 @@ pub fn prune_all_remote(cfg: &BackupConfig, auth: &str) -> Result<usize, AppErro
     }
     let idx = scan_index(&mut client, &cfg.prefix)?;
     let mut n = 0usize;
-    for (uid, _, _) in &idx.manifests {
+    let del = |client: &mut ImapSession, uid: u32, n: &mut usize| {
         let _ = client.uid_store(uid.to_string(), "+FLAGS (\\Deleted)");
-        n += 1;
+        *n += 1;
+    };
+    for (uid, _, _) in &idx.manifests {
+        del(&mut client, *uid, &mut n);
     }
-    for uids in idx.objects.values() {
+    for uids in idx.chunks.values() {
         for uid in uids {
-            let _ = client.uid_store(uid.to_string(), "+FLAGS (\\Deleted)");
-            n += 1;
+            del(&mut client, *uid, &mut n);
         }
+    }
+    for uid in &idx.legacy {
+        del(&mut client, *uid, &mut n);
     }
     if n > 0 {
         let _ = client.expunge();
@@ -1189,53 +1321,113 @@ mod tests {
         assert!(matches!(err, AppError::Validation(_)));
     }
 
-    #[test]
-    fn shard_roundtrip_sizes() {
-        let data: Vec<u8> = (0..10_000).map(|i| (i % 251) as u8).collect();
-        let shards = shard_bytes(&data, 3000);
-        assert_eq!(shards.len(), 4);
-        for (i, s) in shards.iter().enumerate() {
-            assert_eq!(s.index, i + 1);
-            assert_eq!(s.total, 4);
+    /// 确定性伪随机字节（测试用 xorshift，避免周期性数据影响 CDC 切点分布）。
+    fn pseudo_random(len: usize, seed: u64) -> Vec<u8> {
+        let mut s = seed | 1;
+        let mut out = Vec::with_capacity(len);
+        for _ in 0..len {
+            s ^= s << 13;
+            s ^= s >> 7;
+            s ^= s << 17;
+            out.push((s & 0xff) as u8);
         }
-        let joined: Vec<u8> = shards.iter().flat_map(|s| s.data.clone()).collect();
+        out
+    }
+
+    fn make_member(name: &str, bytes: &[u8]) -> BundleMember {
+        BundleMember {
+            name: name.into(),
+            hash: sha256_hex(bytes),
+            bytes: bytes.to_vec(),
+        }
+    }
+
+    #[test]
+    fn cdc_ranges_empty_and_short() {
+        assert!(cdc_ranges(&[], 4096).is_empty());
+        let data = b"hello";
+        assert_eq!(cdc_ranges(data, 4096), vec![(0, 5)]);
+    }
+
+    #[test]
+    fn cdc_ranges_cover_and_bounds() {
+        let max = 8192usize;
+        let (min, _avg, _max) = chunk_params(max);
+        let data = pseudo_random(200_000, 0x1234);
+        let ranges = cdc_ranges(&data, max);
+        assert!(ranges.len() > 5);
+        let mut pos = 0usize;
+        let mut joined = Vec::new();
+        for (i, &(start, len)) in ranges.iter().enumerate() {
+            assert_eq!(start, pos);
+            assert!(len >= 1 && len <= max);
+            if i + 1 < ranges.len() {
+                assert!(len >= min, "非末尾块长度应 >= min");
+            }
+            joined.extend_from_slice(&data[start..start + len]);
+            pos += len;
+        }
+        assert_eq!(pos, data.len());
         assert_eq!(joined, data);
+        // 确定性：相同输入必须得到相同切点
+        assert_eq!(cdc_ranges(&data, max), ranges);
     }
 
     #[test]
-    fn shard_empty_yields_single() {
-        let shards = shard_bytes(&[], 1024);
-        assert_eq!(shards.len(), 1);
-        assert_eq!(shards[0].total, 1);
-        assert!(shards[0].data.is_empty());
+    fn cdc_default_params_derive_from_max() {
+        assert_eq!(chunk_params(4 * 1024 * 1024), (1024 * 1024, 2 * 1024 * 1024, 4 * 1024 * 1024));
     }
 
     #[test]
-    fn subject_roundtrip() {
-        let sha = sha256_hex(b"hello");
-        let subj = make_subject("purenote", "abc123", 2, 5, &sha, 999);
-        let m = parse_subject("purenote", &subj).unwrap();
-        assert_eq!(m.snapshot_id, "abc123");
-        assert_eq!(m.index, 2);
-        assert_eq!(m.total, 5);
-        assert_eq!(m.bundle_len, 999);
-        assert_eq!(m.bundle_sha256, sha);
-        // 其它前缀 / 非本应用邮件 → None
-        assert!(parse_subject("other", &subj).is_none());
-        assert!(parse_subject("purenote", "random subject").is_none());
+    fn cdc_resyncs_after_insertion() {
+        let max = 8192usize;
+        let data = pseudo_random(120_000, 0xabcd);
+        let base: std::collections::HashSet<String> = cdc_ranges(&data, max)
+            .iter()
+            .map(|&(s, l)| sha256_hex(&data[s..s + l]))
+            .collect();
+        // 在开头插入 137 字节后重新分块：除开头受影响外，后续块边界应重新同步、命中已有块。
+        let mut modified = pseudo_random(137, 0x9999);
+        modified.extend_from_slice(&data);
+        let chunks: Vec<String> = cdc_ranges(&modified, max)
+            .iter()
+            .map(|&(s, l)| sha256_hex(&modified[s..s + l]))
+            .collect();
+        let reused = chunks.iter().filter(|h| base.contains(*h)).count();
+        assert!(
+            reused * 2 > chunks.len(),
+            "插入后应复用大部分已有块：{reused}/{}",
+            chunks.len()
+        );
+    }
+
+    #[test]
+    fn chunk_and_manifest_subjects_roundtrip() {
+        let s = manifest_subject("purenote", "abc123");
+        assert_eq!(
+            parse_manifest_subject("purenote", &s).as_deref(),
+            Some("abc123")
+        );
+        assert!(parse_chunk_subject("purenote", &s).is_none());
+
+        let hash = sha256_hex(b"hello");
+        let c = make_chunk_subject("purenote", &hash, 5);
+        let meta = parse_chunk_subject("purenote", &c).unwrap();
+        assert_eq!(meta.hash, hash);
+        assert_eq!(meta.len, 5);
+        // 清单主题不应被块解析器识别；块主题不应被清单解析器识别
+        assert!(parse_manifest_subject("purenote", &c).is_none());
+        // 其它前缀 / 非本应用邮件 / 非法字段 → None
+        assert!(parse_chunk_subject("other", &c).is_none());
+        assert!(parse_chunk_subject("purenote", "random subject").is_none());
+        assert!(parse_chunk_subject("purenote", "purenote CHUNK xyz 5").is_none());
+        assert!(parse_chunk_subject("purenote", &format!("{c} extra")).is_none());
     }
 
     #[test]
     fn message_render_decode_roundtrip() {
         let data = vec![7u8; 5000];
-        let subj = make_subject(
-            "purenote",
-            "snap",
-            1,
-            1,
-            &sha256_hex(&data),
-            data.len() as u64,
-        );
+        let subj = make_chunk_subject("purenote", &sha256_hex(&data), data.len() as u64);
         let raw = render_message("me@qq.com", &subj, &data);
         let (got_subject, got_body) = decode_message(&raw).unwrap();
         assert_eq!(got_subject, subj);
@@ -1243,34 +1435,137 @@ mod tests {
     }
 
     #[test]
-    fn reassemble_ok_and_missing() {
-        let data: Vec<u8> = (0..7000).map(|i| (i % 253) as u8).collect();
-        let sha = sha256_hex(&data);
-        let shards = shard_bytes(&data, 2000);
-        let parts: Vec<Part> = shards
-            .iter()
-            .map(|s| Part {
-                meta: SubjectMeta {
-                    snapshot_id: "snap".into(),
-                    index: s.index,
-                    total: s.total,
-                    bundle_sha256: sha.clone(),
-                    bundle_len: data.len() as u64,
-                },
-                data: s.data.clone(),
-            })
-            .collect();
-        assert_eq!(reassemble(&parts).unwrap(), data);
+    fn build_manifest_and_assemble_roundtrip() {
+        let max = 4096usize;
+        let a = pseudo_random(30_000, 7);
+        let b = pseudo_random(12_000, 9);
+        let members = vec![
+            make_member("header.json", b"{\"format\":\"purenote.sujianx\"}"),
+            make_member("objects/a", &a),
+            make_member("objects/b", &b),
+        ];
+        let (manifest, order, chunk_data) = build_manifest(&members, "snap1", true, max);
+        assert_eq!(manifest.version, MANIFEST_VERSION);
+        assert_eq!(manifest.snapshot_id, "snap1");
+        assert!(manifest.encrypted);
+        assert_eq!(
+            manifest.bundle_len,
+            members.iter().map(|m| m.bytes.len() as u64).sum::<u64>()
+        );
+        assert_eq!(manifest.members.len(), 3);
+        assert_eq!(order.len(), chunk_data.len());
+        for m in &manifest.members {
+            let total: u64 = m.chunks.iter().map(|c| c.size).sum();
+            assert_eq!(total, m.size);
+            for c in &m.chunks {
+                assert_eq!(
+                    chunk_data.get(&c.hash).map(|d| d.len() as u64),
+                    Some(c.size)
+                );
+            }
+        }
+        // 从块映射还原每个成员
+        let mut out = Vec::new();
+        for m in &manifest.members {
+            let bytes = assemble_member(m, &chunk_data).unwrap();
+            let expect = members.iter().find(|x| x.name == m.name).unwrap();
+            assert_eq!(bytes, expect.bytes);
+            out.push((m.name.clone(), bytes));
+        }
+        // 重建 ZIP → 再枚举内容一致
+        let zip = rebuild_zip(&out).unwrap();
+        let back = enumerate_members(&zip).unwrap();
+        assert_eq!(back.len(), 3);
+        let bm = back.iter().find(|m| m.name == "objects/b").unwrap();
+        assert_eq!(bm.bytes, b);
+    }
 
-        // 缺一片 → 报错
-        let mut missing = parts.clone();
-        missing.remove(1);
-        assert!(reassemble(&missing).is_err());
+    #[test]
+    fn build_manifest_dedupes_identical_chunks() {
+        let blob = pseudo_random(16_000, 3);
+        let members = vec![make_member("one", &blob), make_member("two", &blob)];
+        let (manifest, order, chunk_data) = build_manifest(&members, "s", false, 4096);
+        let c1: Vec<&String> = manifest.members[0].chunks.iter().map(|c| &c.hash).collect();
+        let c2: Vec<&String> = manifest.members[1].chunks.iter().map(|c| &c.hash).collect();
+        assert_eq!(c1, c2);
+        let unique: std::collections::HashSet<&String> = c1.into_iter().collect();
+        assert_eq!(order.len(), unique.len());
+        assert_eq!(chunk_data.len(), unique.len());
+    }
 
-        // 篡改 → sha 不符
-        let mut tampered = parts;
-        tampered[0].data[0] ^= 0xff;
-        assert!(reassemble(&tampered).is_err());
+    #[test]
+    fn assemble_member_rejects_missing_length_and_tamper() {
+        let data = pseudo_random(9_000, 11);
+        let members = vec![make_member("m", &data)];
+        let (manifest, _order, chunk_data) = build_manifest(&members, "s", false, 4096);
+        let m = &manifest.members[0];
+        assert!(m.chunks.len() >= 2);
+
+        // 缺块
+        let mut missing = chunk_data.clone();
+        missing.remove(&m.chunks[0].hash);
+        assert!(assemble_member(m, &missing).is_err());
+
+        // 长度不符
+        let mut short = chunk_data.clone();
+        short.insert(m.chunks[0].hash.clone(), vec![0u8; 3]);
+        assert!(assemble_member(m, &short).is_err());
+
+        // 篡改（保持长度但内容改变 → SHA-256 不符）
+        let mut tampered = chunk_data.clone();
+        if let Some(v) = tampered.get_mut(&m.chunks[0].hash) {
+            v[0] ^= 0xff;
+        }
+        assert!(assemble_member(m, &tampered).is_err());
+    }
+
+    #[test]
+    fn referenced_chunks_collects_all_manifests() {
+        let m1 = Manifest {
+            version: MANIFEST_VERSION,
+            snapshot_id: "1".into(),
+            encrypted: false,
+            bundle_len: 1,
+            members: vec![MemberRef {
+                name: "a".into(),
+                size: 1,
+                chunks: vec![ChunkRef {
+                    hash: "h1".into(),
+                    size: 1,
+                }],
+            }],
+        };
+        let m2 = Manifest {
+            version: MANIFEST_VERSION,
+            snapshot_id: "2".into(),
+            encrypted: false,
+            bundle_len: 2,
+            members: vec![MemberRef {
+                name: "a".into(),
+                size: 2,
+                chunks: vec![
+                    ChunkRef {
+                        hash: "h1".into(),
+                        size: 1,
+                    },
+                    ChunkRef {
+                        hash: "h2".into(),
+                        size: 1,
+                    },
+                ],
+            }],
+        };
+        let refs = referenced_chunks(&[m1, m2]);
+        assert_eq!(refs.len(), 2);
+        assert!(refs.contains("h1") && refs.contains("h2"));
+    }
+
+    #[test]
+    fn manifest_json_roundtrip() {
+        let (manifest, _, _) = build_manifest(&[make_member("x", b"abc")], "sid", true, 4096);
+        let json = serde_json::to_string(&manifest).unwrap();
+        let back: Manifest = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, manifest);
     }
 
     #[test]
@@ -1319,20 +1614,6 @@ mod tests {
     }
 
     #[test]
-    fn manifest_subject_roundtrip_and_not_object() {
-        let s = manifest_subject("purenote", "abc123");
-        assert_eq!(
-            parse_manifest_subject("purenote", &s).as_deref(),
-            Some("abc123")
-        );
-        // 清单主题不应被对象解析器当成对象分片
-        assert!(parse_subject("purenote", &s).is_none());
-        // 对象主题不应被清单解析器识别
-        let obj = make_subject("purenote", &"a".repeat(64), 1, 1, &"a".repeat(64), 10);
-        assert!(parse_manifest_subject("purenote", &obj).is_none());
-    }
-
-    #[test]
     fn enumerate_and_rebuild_zip_roundtrip() {
         use std::io::Write;
         use zip::write::SimpleFileOptions;
@@ -1368,15 +1649,10 @@ mod tests {
 
     #[test]
     fn plan_upload_skips_known_hashes() {
-        let mk = |name: &str, bytes: &[u8]| BundleMember {
-            name: name.into(),
-            hash: sha256_hex(bytes),
-            bytes: bytes.to_vec(),
-        };
-        let members = vec![mk("a", b"1"), mk("b", b"2"), mk("c", b"3")];
+        let hashes = vec![sha256_hex(b"1"), sha256_hex(b"2"), sha256_hex(b"3")];
         let known: std::collections::HashSet<String> =
             [sha256_hex(b"1"), sha256_hex(b"3")].into_iter().collect();
-        let to_upload = plan_upload(&members, &known);
-        assert_eq!(to_upload, vec![1]); // 仅 b 需上传
+        let to_upload = plan_upload(&hashes, &known);
+        assert_eq!(to_upload, vec![sha256_hex(b"2")]); // 仅 b 需上传
     }
 }

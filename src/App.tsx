@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppShell, LockScreen, ToastProvider } from "./components";
-import Icon from "./components/Icon";
 import { WindowFrame } from "./components/TitleBar";
 import { isMobileUI } from "./platform";
 import MobileShell from "./mobile/MobileShell";
 import MobileEditor from "./mobile/MobileEditor";
+import MobileMemo from "./mobile/MobileMemo";
 import MobileCalendar from "./mobile/MobileCalendar";
 import MobileTimeline from "./mobile/MobileTimeline";
 import MobileMine from "./mobile/MobileMine";
@@ -111,6 +111,8 @@ export default function App() {
         return <MobileTimeline {...pageProps} />;
       case "calendar":
         return <MobileCalendar {...pageProps} />;
+      case "memo":
+        return <MobileMemo />;
       case "mine":
         return <MobileMine {...pageProps} />;
       case "search":
@@ -145,24 +147,7 @@ export default function App() {
         <WindowFrame>
           {view === "settings" ? (
             <div className="sj-settings-full">
-              <header className="sj-settings-full__bar">
-                <button
-                  type="button"
-                  className="sj-settings-full__back"
-                  aria-label="返回"
-                  title="返回"
-                  onClick={backFromSettings}
-                >
-                  <Icon name="chevron-left" size={20} />
-                </button>
-                <div className="sj-settings-full__heading">
-                  <h1>设置</h1>
-                  <p>让素笺保持你喜欢的样子。</p>
-                </div>
-              </header>
-              <div className="sj-settings-full__body">
-                <SettingsPage {...pageProps} />
-              </div>
+              <SettingsPage {...pageProps} onBack={backFromSettings} />
             </div>
           ) : (
             <AppShell

@@ -39,6 +39,9 @@ function runTool(a: EditorApi, t: ToolDef) {
     case "ordered":
       a.toggleList(true);
       break;
+    case "tasklist":
+      a.toggleTaskList();
+      break;
     case "heading":
       a.setHeading(2);
       break;

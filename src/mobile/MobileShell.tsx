@@ -9,6 +9,7 @@ import "./mobile.css";
 
 const TABS: { id: ViewId; label: string; icon: string }[] = [
   { id: "write", label: "写日记", icon: "pen-line" },
+  { id: "memo", label: "备忘录", icon: "archive-scrolls" },
   { id: "timeline", label: "时光轴", icon: "list" },
   { id: "calendar", label: "日历", icon: "calendar-days" },
   { id: "mine", label: "我的", icon: "user" },

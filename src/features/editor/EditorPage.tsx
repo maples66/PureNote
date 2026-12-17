@@ -28,6 +28,7 @@ import { fetchWeather, type WeatherInfo } from "../weather/weather";
 import Editor, { type EditorApi } from "./Editor";
 import type { EditorSnapshotView } from "./controller";
 import { dateFromIso, lunarOf } from "./lunar";
+import QuickTools, { type QuickToolDef } from "./QuickTools";
 import "./editor.css";
 
 const WEEK = ["日", "一", "二", "三", "四", "五", "六"];
@@ -50,10 +51,16 @@ export default function EditorPage(props: PageProps) {
   const toast = useToast();
   const settings = useSettings();
   const categories = useCategories();
+  const visibleCategories = useMemo(() => categories.filter((c) => !c.hidden), [categories]);
   const [date, setDate] = useState(props.route?.date ?? lastDate ?? isoOf(new Date()));
   const [category, setCategory] = useState<CategoryDef>(() => {
     const want = props.route?.category ?? lastCategoryKey;
-    return categories.find((c) => c.key === want) ?? categories[1] ?? categories[0]!;
+    return (
+      visibleCategories.find((c) => c.key === want) ??
+      visibleCategories.find((c) => c.key === "life") ??
+      visibleCategories[0] ??
+      categories[0]!
+    );
   });
   const [phraseIdx, setPhraseIdx] = useState(0);
   const [counts, setCounts] = useState<Record<string, number>>({});
@@ -84,6 +91,28 @@ export default function EditorPage(props: PageProps) {
   const weekday = lunar?.weekday || `周${WEEK[d.getDay()] ?? ""}`;
   const lunarLine = lunar ? `农历 ${lunar.lunar} · ${weekday}` : weekday;
   const showEpigraph = settings.epigraph;
+
+  // 顶栏空白区的自定义快捷工具：点击即执行对应编辑命令。
+  const quickTools = useMemo<QuickToolDef[]>(
+    () => [
+      { id: "bold", label: "加粗", icon: "bold", run: () => apiRef.current?.toggleMark("strong") },
+      { id: "italic", label: "斜体", icon: "italic", run: () => apiRef.current?.toggleMark("em") },
+      { id: "underline", label: "下划线", icon: "underline", run: () => apiRef.current?.toggleMark("underline") },
+      { id: "highlight", label: "高亮", icon: "highlight", run: () => apiRef.current?.toggleMark("highlight") },
+      { id: "strike", label: "删除线", icon: "strikethrough", run: () => apiRef.current?.toggleMark("strike") },
+      { id: "h1", label: "大标题", text: "H1", run: () => apiRef.current?.setHeading(1) },
+      { id: "h2", label: "小标题", text: "H2", run: () => apiRef.current?.setHeading(2) },
+      { id: "quote", label: "引用", icon: "quote", run: () => apiRef.current?.toggleBlockquote() },
+      { id: "bullet", label: "无序列表", icon: "list", run: () => apiRef.current?.toggleList(false) },
+      { id: "ordered", label: "有序列表", icon: "list-ordered", run: () => apiRef.current?.toggleList(true) },
+      { id: "task", label: "可勾选清单", icon: "check-circle", run: () => apiRef.current?.toggleTaskList() },
+      { id: "code", label: "代码块", icon: "code", run: () => apiRef.current?.toggleCode() },
+      { id: "hr", label: "分割线", text: "―", run: () => apiRef.current?.insertHr() },
+      { id: "clear", label: "清除格式", icon: "eraser", run: () => apiRef.current?.clearMarks() },
+      { id: "reading", label: "阅读模式", icon: "book-open", run: () => apiRef.current?.toggleReading() },
+    ],
+    [],
+  );
 
   // 记住写日记界面状态，供切走再切回时恢复。
   useEffect(() => {
@@ -151,7 +180,7 @@ export default function EditorPage(props: PageProps) {
     loadCounts().then((m) => {
       setCounts(m);
       if (!touched.current) {
-        const existing = categories.find((c) => (m[c.key] ?? 0) > 0);
+        const existing = visibleCategories.find((c) => (m[c.key] ?? 0) > 0);
         if (existing) setCategory(existing);
       }
     });
@@ -166,7 +195,7 @@ export default function EditorPage(props: PageProps) {
         const mine = keys.find((k) => k.startsWith(`${isoDate}:`));
         if (!mine) return;
         const catKey = mine.slice(isoDate.length + 1);
-        const c = categories.find((x) => x.key === catKey);
+        const c = visibleCategories.find((x) => x.key === catKey);
         if (c && !touched.current && c.key !== category.key) {
           touched.current = true;
           setCategory(c);
@@ -193,15 +222,15 @@ export default function EditorPage(props: PageProps) {
   // 悬停分类按钮时，滚轮快速切换分类（带节流，避免一次滚动跳多档）。
   const wheelLock = useRef(0);
   const cycleCategory = (dir: number) => {
-    if (categories.length < 2) return;
+    if (visibleCategories.length < 2) return;
     const now = Date.now();
     if (now - wheelLock.current < 140) return;
     wheelLock.current = now;
     const idx = Math.max(
       0,
-      categories.findIndex((c) => c.key === category.key),
+      visibleCategories.findIndex((c) => c.key === category.key),
     );
-    const next = categories[(idx + dir + categories.length) % categories.length];
+    const next = visibleCategories[(idx + dir + visibleCategories.length) % visibleCategories.length];
     if (next) pickCategory(next);
   };
 
@@ -422,6 +451,13 @@ export default function EditorPage(props: PageProps) {
           </div>
         )}
 
+        <QuickTools
+          className="sj-ed-quickbar"
+          tools={quickTools}
+          value={settings.quickToolsDiary ?? []}
+          onChange={(ids) => setSettings({ quickToolsDiary: ids })}
+        />
+
         <div className="sj-ed-actions">
           <div
             className="sj-ed-catwrap"
@@ -439,7 +475,7 @@ export default function EditorPage(props: PageProps) {
                 </span>
               }
             >
-              {categories.map((c) => (
+              {visibleCategories.map((c) => (
                 <PopoverItem key={c.key} icon={c.icon} onClick={() => pickCategory(c)}>
                   <span className="sj-cat-dot" style={{ background: c.color }} />
                   {c.label}

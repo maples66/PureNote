@@ -179,6 +179,26 @@ pub fn delete_category(db: State<Db>, source: String, target: String) -> Result<
 }
 
 #[tauri::command]
+pub fn update_category_color(
+    db: State<Db>,
+    key: String,
+    color: String,
+) -> Result<Category, AppError> {
+    db.lock()
+        .map(|c| crate::db::repository::update_category_color(&c, &key, &color))?
+}
+
+#[tauri::command]
+pub fn set_category_hidden(
+    db: State<Db>,
+    key: String,
+    hidden: bool,
+) -> Result<Category, AppError> {
+    db.lock()
+        .map(|c| crate::db::repository::set_category_hidden(&c, &key, hidden))?
+}
+
+#[tauri::command]
 pub fn restore_entry(db: State<Db>, id: String) -> Result<Entry, AppError> {
     db.lock()
         .map(|c| crate::db::repository::restore_entry(&c, &id))?
@@ -762,15 +782,15 @@ pub async fn backup_test_connection(db: State<'_, Db>) -> Result<(), AppError> {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct CloudProgress {
-    /// `pack`＝本地生成备份包（不确定进度）；`upload`＝分片上传（确定进度）。
+    /// `pack`＝本地生成备份包（不确定进度）；`upload`＝数据块上传（确定进度）。
     stage: &'static str,
     done: usize,
     total: usize,
     bytes: u64,
 }
 
-/// 云备份（v2 增量）：按 `encrypt` 生成包 → 枚举对象 → 只上传未存在的对象 + 清单。
-/// 网络在后台线程执行；每上传一个对象发一次 `cloud-backup-progress`。
+/// 云备份（CDC 增量）：按 `encrypt` 生成包 → 成员分别 CDC 分块 → 只上传云端缺失的数据块 + 清单。
+/// 网络在后台线程执行；每上传一个数据块发一次 `cloud-backup-progress`。
 #[tauri::command]
 pub async fn cloud_backup(
     app: AppHandle,
@@ -785,8 +805,7 @@ pub async fn cloud_backup(
     } else {
         String::new()
     };
-    // 全量上传：先彻底清空远端备份与本地索引，确保随后重新上传完整对象集，
-    // 修复"清理后本地索引仍认为已传 → 只上传部分分片导致快照不完整"。
+    // 全量上传：先彻底清空远端备份与本地块索引，随后重新上传完整数据块集与新清单。
     if full {
         let (cfg, auth) = load_cfg_auth(&db)?;
         let _ =
@@ -794,7 +813,7 @@ pub async fn cloud_backup(
                 .await
                 .map_err(|e| AppError::Internal(format!("join: {e}")))?;
         let conn = db.lock()?;
-        provider::clear_obj_index(&conn)?;
+        provider::clear_chunk_index(&conn)?;
     }
     let _ = app.emit(
         "cloud-backup-progress",
@@ -833,7 +852,7 @@ pub async fn cloud_backup(
         let bytes =
             std::fs::read(&dest).map_err(|e| AppError::Internal(format!("read bundle: {e}")))?;
         let _ = std::fs::remove_file(&dest);
-        let known = provider::load_obj_index(&conn);
+        let known = provider::load_chunk_index(&conn);
         (cfg, auth, bytes, known)
     };
     let app2 = app.clone();
@@ -853,14 +872,14 @@ pub async fn cloud_backup(
     .await
     .map_err(|e| AppError::Internal(format!("join: {e}")))?;
     let (report, new_hashes) = result?;
-    // 合并新上传对象 hash 到本地索引。
+    // 合并新上传数据块 hash 到本地索引。
     {
         let conn = db.lock()?;
-        let mut idx = provider::load_obj_index(&conn);
+        let mut idx = provider::load_chunk_index(&conn);
         for h in new_hashes {
             idx.insert(h);
         }
-        provider::save_obj_index(&conn, &idx)?;
+        provider::save_chunk_index(&conn, &idx)?;
     }
     Ok(Some(report))
 }
@@ -965,7 +984,7 @@ pub async fn cloud_prune(db: State<'_, Db>, keep: usize) -> Result<usize, AppErr
         .map_err(|e| AppError::Internal(format!("join: {e}")))?
 }
 
-/// 彻底清空云端备份：删除文件夹内所有本应用备份邮件（清单 + 对象），并清空本地索引以便下次全量重传。
+/// 彻底清空云端备份：删除文件夹内所有本应用备份邮件（清单 + 数据块 + 旧版残留），并清空本地块索引以便下次全量重传。
 #[tauri::command]
 pub async fn cloud_prune_all(db: State<'_, Db>) -> Result<usize, AppError> {
     let (cfg, auth) = load_cfg_auth(&db)?;
@@ -973,7 +992,7 @@ pub async fn cloud_prune_all(db: State<'_, Db>) -> Result<usize, AppError> {
         .await
         .map_err(|e| AppError::Internal(format!("join: {e}")))?;
     let conn = db.lock()?;
-    provider::clear_obj_index(&conn)?;
+    provider::clear_chunk_index(&conn)?;
     n
 }
 
@@ -1059,7 +1078,7 @@ pub fn app_lock_disable(db: State<Db>, pin: String) -> Result<(), AppError> {
     db.lock().map(|c| applock::disable(&c, &pin))?
 }
 
-/// F10：清空所有数据 —— 单事务把全部日记移入回收站（30 天可恢复），返回条目数。
+/// F10：清空所有数据 —— 单事务把全部日记与备忘录移入回收站（30 天可恢复），返回条目数。
 #[tauri::command]
 pub fn clear_data(db: State<Db>) -> Result<u64, AppError> {
     db.lock()
@@ -1118,6 +1137,12 @@ pub fn delete_memo_category(db: State<Db>, key: String) -> Result<(), AppError> 
 pub fn rename_memo_category(db: State<Db>, key: String, label: String, color: String) -> Result<(), AppError> {
     db.lock()
         .map(|c| crate::db::memo::rename_category(&c, &key, &label, &color))?
+}
+
+#[tauri::command]
+pub fn set_memo_category_hidden(db: State<Db>, key: String, hidden: bool) -> Result<(), AppError> {
+    db.lock()
+        .map(|c| crate::db::memo::set_category_hidden(&c, &key, hidden))?
 }
 
 #[tauri::command]

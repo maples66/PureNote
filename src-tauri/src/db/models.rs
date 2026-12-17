@@ -11,6 +11,7 @@ pub struct Category {
     pub icon: String,
     pub sort_order: i64,
     pub is_system: bool,
+    pub hidden: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -172,6 +173,8 @@ pub struct Memo {
     pub fmdates: Option<String>,
     /// 提醒“时刻”（分钟 0..1439），周期任务据此算下次发生；单次截止用 deadline。
     pub ftime: Option<i64>,
+    /// 提醒开关：关闭后仅按日期显示、无逾期状态。
+    pub remind: bool,
     pub deadline: Option<i64>,
     pub done: bool,
     pub done_at: Option<i64>,
@@ -188,6 +191,7 @@ pub struct MemoCategory {
     pub label: String,
     pub color: String,
     pub sort_order: i64,
+    pub hidden: bool,
 }
 
 /// 保存便签的入参（id 为空表示新建）。
@@ -206,6 +210,7 @@ pub struct SaveMemoInput {
     pub fdays: Option<String>,
     pub fmdates: Option<String>,
     pub ftime: Option<i64>,
+    pub remind: Option<bool>,
     pub deadline: Option<i64>,
     pub done: Option<bool>,
     pub expected_revision: Option<i64>,

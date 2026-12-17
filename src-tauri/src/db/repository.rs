@@ -42,7 +42,7 @@ const ENTRY_COLS: &str =
 pub fn list_categories(conn: &Connection) -> Result<Vec<Category>, AppError> {
     let mut stmt = conn
         .prepare(
-            "SELECT key,label,color,icon,sort_order,is_system FROM categories ORDER BY sort_order",
+            "SELECT key,label,color,icon,sort_order,is_system,hidden FROM categories ORDER BY sort_order",
         )
         .map_err(db_err)?;
     let rows = stmt
@@ -54,6 +54,7 @@ pub fn list_categories(conn: &Connection) -> Result<Vec<Category>, AppError> {
                 icon: r.get(3)?,
                 sort_order: r.get(4)?,
                 is_system: r.get::<_, i64>(5)? != 0,
+                hidden: r.get::<_, i64>(6)? != 0,
             })
         })
         .map_err(db_err)?;
@@ -99,7 +100,77 @@ pub fn add_category(
         icon: icon.to_string(),
         sort_order: order,
         is_system: false,
+        hidden: false,
     })
+}
+
+/// 更新分类颜色（内置与自定义分类均可改色）。
+pub fn update_category_color(
+    conn: &Connection,
+    key: &str,
+    color: &str,
+) -> Result<Category, AppError> {
+    if color.trim().is_empty() {
+        return Err(AppError::Validation("颜色不能为空"));
+    }
+    let changed = conn
+        .execute(
+            "UPDATE categories SET color=?1 WHERE key=?2",
+            params![color, key],
+        )
+        .map_err(db_err)?;
+    if changed == 0 {
+        return Err(AppError::NotFound { what: "category" });
+    }
+    conn.query_row(
+        "SELECT key,label,color,icon,sort_order,is_system,hidden FROM categories WHERE key=?1",
+        params![key],
+        |r| {
+            Ok(Category {
+                key: r.get(0)?,
+                label: r.get(1)?,
+                color: r.get(2)?,
+                icon: r.get(3)?,
+                sort_order: r.get(4)?,
+                is_system: r.get::<_, i64>(5)? != 0,
+                hidden: r.get::<_, i64>(6)? != 0,
+            })
+        },
+    )
+    .map_err(db_err)
+}
+
+/// 隐藏 / 显示分类（仅影响书写界面是否展示，不删除数据）。
+pub fn set_category_hidden(
+    conn: &Connection,
+    key: &str,
+    hidden: bool,
+) -> Result<Category, AppError> {
+    let changed = conn
+        .execute(
+            "UPDATE categories SET hidden=?1 WHERE key=?2",
+            params![if hidden { 1 } else { 0 }, key],
+        )
+        .map_err(db_err)?;
+    if changed == 0 {
+        return Err(AppError::NotFound { what: "category" });
+    }
+    conn.query_row(
+        "SELECT key,label,color,icon,sort_order,is_system,hidden FROM categories WHERE key=?1",
+        params![key],
+        |r| {
+            Ok(Category {
+                key: r.get(0)?,
+                label: r.get(1)?,
+                color: r.get(2)?,
+                icon: r.get(3)?,
+                sort_order: r.get(4)?,
+                is_system: r.get::<_, i64>(5)? != 0,
+                hidden: r.get::<_, i64>(6)? != 0,
+            })
+        },
+    )
+    .map_err(db_err)
 }
 
 /// 删除自定义分类：把其日记迁移到 `target_key`。目标同日已有日记的条目降级为冲突副本。
@@ -380,12 +451,12 @@ pub fn list_trash(conn: &Connection) -> Result<Vec<Entry>, AppError> {
     rows.collect::<Result<Vec<_>, _>>().map_err(db_err)
 }
 
-/// F10：清空所有数据 —— 单事务把全部未删除条目移入回收站（软删除，30 天可恢复），并清 FTS。
-/// 返回移入回收站的条目数。不物理删除、不碰媒体（媒体随条目撤销窗口由 GC 处理）。
+/// F10：清空所有数据 —— 单事务把全部未删除的日记与备忘录移入回收站（软删除，30 天可恢复），并清 FTS。
+/// 返回移入回收站的条目数（日记 + 备忘录）。不物理删除、不碰媒体（媒体随条目撤销窗口由 GC 处理）。
 pub fn soft_delete_all(conn: &Connection) -> Result<u64, AppError> {
     let tx = conn.unchecked_transaction().map_err(db_err)?;
     let now = time::now_ms();
-    let n = tx
+    let n_entries = tx
         .execute(
             "UPDATE entries SET deleted_at=?1, updated_at=?1 WHERE deleted_at IS NULL",
             params![now],
@@ -396,11 +467,23 @@ pub fn soft_delete_all(conn: &Connection) -> Result<u64, AppError> {
         [],
     )
     .map_err(db_err)?;
+    // 备忘录同样进入回收站（30 天可恢复），并同步清出 FTS 索引。
+    let n_memos = tx
+        .execute(
+            "UPDATE memos SET deleted_at=?1, updated_at=?1 WHERE deleted_at IS NULL",
+            params![now],
+        )
+        .map_err(db_err)?;
+    tx.execute(
+        "DELETE FROM memos_fts WHERE memo_id IN (SELECT id FROM memos WHERE deleted_at IS NOT NULL)",
+        [],
+    )
+    .map_err(db_err)?;
     tx.commit().map_err(db_err)?;
-    Ok(n as u64)
+    Ok((n_entries + n_memos) as u64)
 }
 
-/// 「全量备份（读取）」用：彻底清空本地日记数据（含回收站），仅保留分类/设置/设备/云端配置。
+/// 「全量备份（读取）」用：彻底清空本地日记与备忘录数据（含回收站），仅保留分类/设置/设备/云端配置。
 /// 媒体二进制文件不在此删（交由 GC 撤销窗口），但 media_assets 关联行会清空。
 pub fn wipe_journal_data(conn: &Connection) -> Result<u64, AppError> {
     let tx = conn.unchecked_transaction().map_err(db_err)?;
@@ -413,6 +496,11 @@ pub fn wipe_journal_data(conn: &Connection) -> Result<u64, AppError> {
     tx.execute("DELETE FROM drafts", []).map_err(db_err)?;
     tx.execute("DELETE FROM media_assets", []).map_err(db_err)?;
     tx.execute("DELETE FROM entries", []).map_err(db_err)?;
+    // 备忘录：清空正文/关联/索引/分类，使全量还原严格反映云端快照（避免残留旧行冲突）。
+    tx.execute("DELETE FROM memos_fts", []).map_err(db_err)?;
+    tx.execute("DELETE FROM memo_media", []).map_err(db_err)?;
+    tx.execute("DELETE FROM memos", []).map_err(db_err)?;
+    tx.execute("DELETE FROM memo_categories", []).map_err(db_err)?;
     tx.commit().map_err(db_err)?;
     Ok(n as u64)
 }
@@ -1185,7 +1273,7 @@ mod tests {
     }
 
     #[test]
-    fn soft_delete_all_moves_entries_to_trash() {
+    fn soft_delete_all_moves_entries_and_memos_to_trash() {
         let c = fresh();
         for (d, cat) in [
             ("2026-07-01", "life"),
@@ -1205,9 +1293,17 @@ mod tests {
             )
             .unwrap();
         }
+        crate::db::memo::create_memo(&c, None).unwrap();
+        crate::db::memo::create_memo(&c, Some("life")).unwrap();
         let moved = soft_delete_all(&c).unwrap();
-        assert_eq!(moved, 3);
+        assert_eq!(moved, 5); // 3 篇日记 + 2 条备忘录
         assert_eq!(list_trash(&c).unwrap().len(), 3);
+        assert_eq!(
+            crate::db::memo::list_memos(&c, "trash", None, None)
+                .unwrap()
+                .len(),
+            2
+        );
         // 再清一次没有新增（幂等）
         assert_eq!(soft_delete_all(&c).unwrap(), 0);
     }

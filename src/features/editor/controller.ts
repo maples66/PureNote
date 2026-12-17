@@ -11,7 +11,7 @@ import { EditorView, type NodeView } from "prosemirror-view";
 import { history, redo, undo } from "prosemirror-history";
 import { keymap } from "prosemirror-keymap";
 import { baseKeymap, lift, setBlockType, toggleMark, wrapIn } from "prosemirror-commands";
-import { wrapInList, splitListItem } from "prosemirror-schema-list";
+import { wrapInList, splitListItem, liftListItem } from "prosemirror-schema-list";
 import {
   emDash,
   ellipsis,
@@ -454,7 +454,8 @@ export class EditorController {
   }
   /** 切换“可勾选清单”（备忘录子任务）。 */
   toggleTaskList(): void {
-    if (this.inNode("task_list")) this.run(lift);
+    if (this.inNode("task_item")) this.run(liftListItem(N("task_item")));
+    else if (this.inNode("task_list")) this.run(lift);
     else this.run(wrapInList(N("task_list")));
   }
   toggleCode(): void {
@@ -553,13 +554,24 @@ function buildShortcuts() {
     "Mod-b": toggleMark(M("strong")),
     "Mod-i": toggleMark(M("em")),
     "Mod-u": toggleMark(M("underline")),
-    // 清单内回车：拆出新的可勾选项；空项回车退出清单（splitListItem 内建处理）。
+    // 清单内回车：拆出新的可勾选项；空项回车退出清单回到普通段落。
     Enter: ((state, dispatch, view) => {
       const { $from, empty } = state.selection;
-      if (empty && $from.parent.type.name === "task_item") {
-        return splitListItem(N("task_item"))(state, dispatch, view);
+      if (!empty || $from.parent.type.name !== "paragraph") return false;
+      // 光标在 task_item 的直接子段落中（task_item 可能含历史遗留的多段落，仅拦截首层）。
+      let itemDepth = -1;
+      for (let d = $from.depth - 1; d > 0; d--) {
+        if ($from.node(d).type.name === "task_item") {
+          itemDepth = d;
+          break;
+        }
       }
-      return false;
+      if (itemDepth < 0 || $from.depth !== itemDepth + 1) return false;
+      const item = $from.node(itemDepth);
+      if (item.childCount === 1 && $from.parent.content.size === 0) {
+        return liftListItem(N("task_item"))(state, dispatch, view);
+      }
+      return splitListItem(N("task_item"))(state, dispatch, view);
     }) satisfies Command,
     // Tab：在正文插入四个空格缩进（不再跳到侧栏导航）。
     Tab: ((state, dispatch) => {

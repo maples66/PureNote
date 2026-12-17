@@ -10,9 +10,15 @@ let cache: CategoryDef[] | null = null;
 const subs = new Set<(c: CategoryDef[]) => void>();
 
 function toDefs(
-  list: { key: string; label: string; color: string; icon: string }[],
+  list: { key: string; label: string; color: string; icon: string; hidden?: boolean }[],
 ): CategoryDef[] {
-  return list.map((c) => ({ key: c.key, label: c.label, color: c.color, icon: c.icon }));
+  return list.map((c) => ({
+    key: c.key,
+    label: c.label,
+    color: c.color,
+    icon: c.icon,
+    hidden: !!c.hidden,
+  }));
 }
 
 /** 从后端刷新分类缓存（新增/删除分类后调用）。 */

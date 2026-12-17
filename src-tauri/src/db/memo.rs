@@ -38,10 +38,11 @@ fn row_to_memo(r: &rusqlite::Row) -> rusqlite::Result<Memo> {
         deleted_at: r.get(16)?,
         created_at: r.get(17)?,
         updated_at: r.get(18)?,
+        remind: r.get::<_, i64>(19)? != 0,
     })
 }
 
-const MEMO_COLS: &str = "id,title,body_json,plain_text,category_key,tasks_json,fav,pin,freq,fdays,fmdates,ftime,deadline,done,done_at,revision,deleted_at,created_at,updated_at";
+const MEMO_COLS: &str = "id,title,body_json,plain_text,category_key,tasks_json,fav,pin,freq,fdays,fmdates,ftime,deadline,done,done_at,revision,deleted_at,created_at,updated_at,remind";
 
 /// 从 ProseMirror 文档 JSON 中递归收集媒体节点引用的 mediaId。
 pub fn extract_media_ids(body_json: &str) -> Vec<String> {
@@ -93,7 +94,7 @@ fn reindex_fts(tx: &Connection, memo_id: &str, plain: &str) -> Result<(), AppErr
 
 pub fn list_categories(conn: &Connection) -> Result<Vec<MemoCategory>, AppError> {
     let mut s = conn
-        .prepare("SELECT key,label,color,sort_order FROM memo_categories ORDER BY sort_order")
+        .prepare("SELECT key,label,color,sort_order,hidden FROM memo_categories ORDER BY sort_order")
         .map_err(db_err)?;
     let rows = s
         .query_map([], |r| {
@@ -102,6 +103,7 @@ pub fn list_categories(conn: &Connection) -> Result<Vec<MemoCategory>, AppError>
                 label: r.get(1)?,
                 color: r.get(2)?,
                 sort_order: r.get(3)?,
+                hidden: r.get::<_, i64>(4)? != 0,
             })
         })
         .map_err(db_err)?;
@@ -128,7 +130,22 @@ pub fn add_category(conn: &Connection, label: &str, color: &str) -> Result<MemoC
         label: label.to_string(),
         color: color.to_string(),
         sort_order: max + 1,
+        hidden: false,
     })
+}
+
+/// 隐藏 / 显示备忘录分类（仅影响展示，不删除便签）。
+pub fn set_category_hidden(conn: &Connection, key: &str, hidden: bool) -> Result<(), AppError> {
+    let changed = conn
+        .execute(
+            "UPDATE memo_categories SET hidden=?1 WHERE key=?2",
+            params![if hidden { 1 } else { 0 }, key],
+        )
+        .map_err(db_err)?;
+    if changed == 0 {
+        return Err(AppError::NotFound { what: "memo category" });
+    }
+    Ok(())
 }
 
 /// 重命名 / 改色一个备忘录分类。
@@ -226,8 +243,8 @@ pub fn save_memo(conn: &Connection, input: &SaveMemoInput) -> Result<Memo, AppEr
         None => {
             let id = new_id();
             tx.execute(
-                "INSERT INTO memos(id,title,body_json,plain_text,category_key,tasks_json,fav,pin,freq,fdays,fmdates,ftime,deadline,done,done_at,revision,created_at,updated_at)
-                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,NULL,1,?15,?15)",
+                "INSERT INTO memos(id,title,body_json,plain_text,category_key,tasks_json,fav,pin,freq,fdays,fmdates,ftime,deadline,done,done_at,revision,created_at,updated_at,remind)
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,NULL,1,?15,?15,?16)",
                 params![
                     id,
                     input.title,
@@ -243,7 +260,8 @@ pub fn save_memo(conn: &Connection, input: &SaveMemoInput) -> Result<Memo, AppEr
                     input.ftime,
                     input.deadline,
                     input.done.unwrap_or(false) as i64,
-                    now
+                    now,
+                    input.remind.unwrap_or(true) as i64
                 ],
             )
             .map_err(db_err)?;
@@ -261,7 +279,7 @@ pub fn save_memo(conn: &Connection, input: &SaveMemoInput) -> Result<Memo, AppEr
                 }
             }
             tx.execute(
-                "UPDATE memos SET title=?2,body_json=?3,plain_text=?4,category_key=?5,tasks_json=COALESCE(?6,tasks_json),fav=?7,pin=?8,freq=?9,fdays=?10,fmdates=?11,ftime=?12,deadline=?13,done=?14,revision=revision+1,updated_at=?15 WHERE id=?1",
+                "UPDATE memos SET title=?2,body_json=?3,plain_text=?4,category_key=?5,tasks_json=COALESCE(?6,tasks_json),fav=?7,pin=?8,freq=?9,fdays=?10,fmdates=?11,ftime=?12,deadline=?13,done=?14,remind=?15,revision=revision+1,updated_at=?16 WHERE id=?1",
                 params![
                     id,
                     input.title,
@@ -277,6 +295,7 @@ pub fn save_memo(conn: &Connection, input: &SaveMemoInput) -> Result<Memo, AppEr
                     input.ftime,
                     input.deadline,
                     input.done.unwrap_or(false) as i64,
+                    input.remind.unwrap_or(true) as i64,
                     now
                 ],
             )
@@ -454,6 +473,7 @@ mod tests {
                 fdays: None,
                 fmdates: None,
                 ftime: None,
+                remind: None,
                 deadline: None,
                 done: None,
                 expected_revision: Some(1),
@@ -478,6 +498,7 @@ mod tests {
                 fdays: None,
                 fmdates: None,
                 ftime: None,
+                remind: None,
                 deadline: None,
                 done: None,
                 expected_revision: Some(1),
@@ -505,6 +526,7 @@ mod tests {
                 fdays: None,
                 fmdates: None,
                 ftime: None,
+                remind: None,
                 deadline: None,
                 done: None,
                 expected_revision: None,
@@ -534,6 +556,7 @@ mod tests {
                 fdays: None,
                 fmdates: None,
                 ftime: None,
+                remind: None,
                 deadline: None,
                 done: None,
                 expected_revision: None,
@@ -592,6 +615,7 @@ mod tests {
                 fdays: None,
                 fmdates: None,
                 ftime: None,
+                remind: None,
                 deadline: None,
                 done: None,
                 expected_revision: None,
@@ -623,6 +647,7 @@ mod tests {
                 fdays: None,
                 fmdates: None,
                 ftime: None,
+                remind: None,
                 deadline: Some(base),
                 done: None,
                 expected_revision: None,

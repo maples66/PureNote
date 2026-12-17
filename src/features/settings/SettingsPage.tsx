@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Button, Dialog, Icon, SelectInput, TextInput, Toggle, useToast } from "../../components";
+import { InkWash } from "../../components/AppShell";
 import {
   appLockDisable,
   appLockSet,
   appLockStatus,
   backupTestConnection,
-  clearBackupAuth,
   clearBackupPassword,
   clearData,
   cloudBackup,
@@ -13,22 +13,15 @@ import {
   cloudFetch,
   cloudFullRestore,
   cloudList,
-  cloudPrune,
   cloudPruneAll,
-  collectDiagnostics,
   createBackup,
-  createSnapshot,
   dataDirs,
-  diagnosticsFileName,
-  downloadJson,
   exportBundle,
   getBackupConfig,
   getBackupPasswordStatus,
   importBundle,
   isTauri,
   lastBackup,
-  listConflicts,
-  listSnapshots,
   normalizeError,
   onCloudBackupProgress,
   type CloudProgress,
@@ -42,17 +35,13 @@ import {
   restoreBackup,
   saveBackupConfig,
   saveBackupPassword,
-  saveDiagnostics,
   setBackupAuth,
-  softDelete,
 } from "../../ipc/client";
-import { labelOf, useCategories } from "../useCategories";
 import { setSettings, useSettings, type UserSettings } from "../../settings/store";
 import type {
   AppLockStatusDTO,
   BackupConfigDTO,
   DataDirsDTO,
-  EntryDTO,
   ImportPreviewDTO,
   ImportStrategy,
   LastBackupDTO,
@@ -64,34 +53,26 @@ import CategoriesPanel from "./CategoriesPanel";
 import MemoCategoriesPanel from "./MemoCategoriesPanel";
 import "../pages.css";
 
-/** YYYY-MM-DD → YYYY年M月D日。 */
-function fmtDate(iso: string): string {
-  const [y, m, d] = iso.split("-").map(Number);
-  if (!y || !m || !d) return iso;
-  return `${y}年${m}月${d}日`;
-}
-
 const GROUPS = [
-  "外观",
-  "写作",
-  "分类管理",
-  "备份与云存储",
-  "隐私与安全",
-  "数据管理",
-  "关于素笺",
+  { id: "appearance", label: "通用设置", icon: "pen-line" },
+  { id: "categories", label: "分类管理", icon: "bookmark" },
+  { id: "backup", label: "备份与恢复", icon: "cloud" },
+  { id: "privacy", label: "隐私与安全", icon: "shield-check" },
+  { id: "data", label: "数据管理", icon: "storage-box" },
+  { id: "about", label: "关于素笺", icon: "feather" },
 ] as const;
 
-/** 设置中心骨架：类别导航 + 内容面板，三列对齐（design-spec §5.5）。 */
-export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
+type GroupId = (typeof GROUPS)[number]["id"];
+
+/** 设置中心：左侧品牌与分组导航 + 右侧平铺设置内容。 */
+export default function SettingsPage({ themeMode, onThemeMode, onBack }: PageProps) {
   const toast = useToast();
   const s = useSettings();
-  const categories = useCategories();
-  const [group, setGroup] = useState<(typeof GROUPS)[number]>("外观");
+  const [group, setGroup] = useState<GroupId>("appearance");
   // 备份方式：默认加密（本地与云端共用同一套加密体系）。
   const [encrypt, setEncrypt] = useState(true);
   const [clearOpen, setClearOpen] = useState(false);
   const [clearing, setClearing] = useState(false);
-  const [exporting, setExporting] = useState(false);
   const [bundleBusy, setBundleBusy] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [importCtx, setImportCtx] = useState<{ path: string; preview: ImportPreviewDTO } | null>(
@@ -113,10 +94,7 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
   const [lockOffPin, setLockOffPin] = useState("");
   const [lockBusy, setLockBusy] = useState(false);
   const [dirs, setDirs] = useState<DataDirsDTO | null>(null);
-  const [snaps, setSnaps] = useState<string[] | null>(null);
-  const [snapBusy, setSnapBusy] = useState(false);
   const [lastBk, setLastBk] = useState<LastBackupDTO | null | undefined>(undefined);
-  const [conflicts, setConflicts] = useState<EntryDTO[] | null>(null);
   // 邮箱云备份（§5.8）
   const [cloudCfg, setCloudCfg] = useState<BackupConfigDTO | null>(null);
   const [cloudHasAuth, setCloudHasAuth] = useState(false);
@@ -127,7 +105,9 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
   const [fullRestoreSnap, setFullRestoreSnap] = useState<RemoteSnapshotDTO | null>(null);
   const [cloudProgress, setCloudProgress] = useState<CloudProgress | null>(null);
   const [cloudFullOpen, setCloudFullOpen] = useState(false);
-  const [cloudImportOpen, setCloudImportOpen] = useState(false);
+  // 云端连接设置是否有未保存改动、以及最近一次测试连接结果（null 未测试）。
+  const [cloudDirty, setCloudDirty] = useState(false);
+  const [cloudConn, setCloudConn] = useState<"ok" | "fail" | null>(null);
   const [pruneAllOpen, setPruneAllOpen] = useState(false);
   const [pruneAllBusy, setPruneAllBusy] = useState(false);
   // 口令模式：persistent＝存系统安全区自动使用；once＝每次弹窗、用完即毁。
@@ -147,6 +127,8 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
 
   // 联网总开关：关闭后所有需要联网的功能禁用并给出红色叉号提示。
   const netOn = s.networkEnabled;
+  // 云端备份操作必须先在当前会话内保存配置并测试连接成功。
+  const cloudReady = cloudConn === "ok" && !cloudDirty && netOn;
   const netHint = !netOn ? (
     <p className="sj-danger sj-net-hint">
       <Icon name="x-circle" size={15} className="sj-ic" /> 在隐私与安全中打开联网后可进行该选项设置
@@ -255,25 +237,6 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
       setPwMode("persistent");
       persistBackupPrefs({ pwMode: "persistent" });
       toast("已切换为持久模式，口令已保存到系统安全区", "success");
-    }
-  };
-
-  const exportDiagnostics = async () => {
-    setExporting(true);
-    try {
-      if (isTauri()) {
-        const path = await saveDiagnostics();
-        if (path) toast(`诊断包已保存：${path}（不含正文/密钥）`, "success");
-      } else {
-        const bundle = await collectDiagnostics();
-        const name = diagnosticsFileName(bundle);
-        downloadJson(name, bundle);
-        toast(`诊断包已导出：${name}`, "success");
-      }
-    } catch (e) {
-      toast(`导出失败：${normalizeError(e).message}`, "error");
-    } finally {
-      setExporting(false);
     }
   };
 
@@ -469,22 +432,6 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
     dataDirs()
       .then(setDirs)
       .catch(() => setDirs(null));
-    listSnapshots()
-      .then(setSnaps)
-      .catch(() => setSnaps([]));
-  };
-
-  const doCreateSnapshot = async () => {
-    setSnapBusy(true);
-    try {
-      const p = await createSnapshot("manual");
-      toast(`已创建本地快照：${p.split(/[\\/]/).pop()}`, "success");
-      refreshDirs();
-    } catch (e) {
-      toast(`快照失败：${normalizeError(e).message}`, "error");
-    } finally {
-      setSnapBusy(false);
-    }
   };
 
   const doOpenDir = async () => {
@@ -523,6 +470,9 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
         setCloudHasAuth(v.hasAuthCode);
         setEncrypt(v.config.encrypt ?? true);
         setPwMode(v.config.passwordMode === "once" ? "once" : "persistent");
+        setCloudDirty(false);
+        setCloudConn(null);
+        setAuthInput("");
       })
       .catch(() => setCloudCfg(null));
     getBackupPasswordStatus()
@@ -530,15 +480,54 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
       .catch(() => setHasPw(false));
   };
 
-  const patchCloud = (patch: Partial<BackupConfigDTO>) =>
+  const patchCloud = (patch: Partial<BackupConfigDTO>) => {
     setCloudCfg((c) => (c ? { ...c, ...patch } : c));
+    setCloudDirty(true);
+    setCloudConn(null);
+  };
 
+  // 启用开关即时持久化：关闭后配置区折叠，无法再点击保存。
+  const toggleCloudEnabled = async (v: boolean) => {
+    if (!cloudCfg) return;
+    const next: BackupConfigDTO = {
+      ...cloudCfg,
+      enabled: v,
+      ...(v ? { provider: "imap" as const } : {}),
+    };
+    setCloudCfg(next);
+    setCloudDirty(false);
+    setCloudConn(null);
+    setCloudBusy(true);
+    try {
+      await saveBackupConfig(next);
+    } catch (e) {
+      toast(`保存失败：${normalizeError(e).message}`, "error");
+      refreshCloud();
+    } finally {
+      setCloudBusy(false);
+    }
+  };
+
+  // 邮箱、文件夹、授权码共用同一个保存按钮：保存成功后才允许测试连接。
   const saveCloud = async () => {
     if (!cloudCfg) return;
+    if (!cloudCfg.email.trim()) {
+      toast("请填写邮箱账号", "error");
+      return;
+    }
+    if (!cloudCfg.folder.trim()) {
+      toast("请填写云端备份文件夹名称", "error");
+      return;
+    }
     setCloudBusy(true);
     try {
       await saveBackupConfig(cloudCfg);
-      toast("邮箱备份设置已保存", "success");
+      const code = authInput.trim();
+      if (code) await setBackupAuth(code);
+      setAuthInput("");
+      setCloudDirty(false);
+      setCloudConn(null);
+      toast(code ? "邮箱备份设置与授权码已保存" : "邮箱备份设置已保存", "success");
       refreshCloud();
     } catch (e) {
       toast(`保存失败：${normalizeError(e).message}`, "error");
@@ -547,44 +536,16 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
     }
   };
 
-  const saveAuth = async () => {
-    if (!authInput.trim()) {
-      toast("请输入 QQ 邮箱的 IMAP/SMTP 授权码", "error");
-      return;
-    }
-    setCloudBusy(true);
-    try {
-      await saveBackupConfig(cloudCfg!); // 先确保邮箱已保存
-      await setBackupAuth(authInput.trim());
-      setAuthInput("");
-      toast("授权码已存入系统凭据管理器（不入配置/日志）", "success");
-      refreshCloud();
-    } catch (e) {
-      toast(`保存授权码失败：${normalizeError(e).message}`, "error");
-    } finally {
-      setCloudBusy(false);
-    }
-  };
-
-  const clearAuth = async () => {
-    setCloudBusy(true);
-    try {
-      await clearBackupAuth();
-      toast("已清除授权码");
-      refreshCloud();
-    } catch (e) {
-      toast(`清除失败：${normalizeError(e).message}`, "error");
-    } finally {
-      setCloudBusy(false);
-    }
-  };
-
   const testConn = async () => {
+    if (cloudDirty || !cloudHasAuth) return;
     setCloudBusy(true);
     try {
       await backupTestConnection();
+      setCloudConn("ok");
       toast("连接成功：已登录并打开备份文件夹", "success");
+      refreshRemote();
     } catch (e) {
+      setCloudConn("fail");
       toast(`连接失败：${normalizeError(e).message}`, "error");
     } finally {
       setCloudBusy(false);
@@ -603,8 +564,8 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
       if (r) {
         toast(
           full
-            ? `已全量重传：${r.uploaded} 个对象（共 ${r.parts} 封邮件 · ${(r.bytes / 1024 / 1024).toFixed(1)} MB）`
-            : `已上传：新增 ${r.uploaded} 个对象、跳过 ${r.skipped} 个未变对象（共 ${r.parts} 封邮件 · ${(r.bytes / 1024 / 1024).toFixed(1)} MB）`,
+            ? `已全量重传：${r.uploaded} 个数据块（共 ${r.parts} 封邮件 · ${(r.bytes / 1024 / 1024).toFixed(1)} MB）`
+            : `已上传：新增 ${r.uploaded} 个数据块、跳过 ${r.skipped} 个未变块（共 ${r.parts} 封邮件 · ${(r.bytes / 1024 / 1024).toFixed(1)} MB）`,
           "success",
         );
         refreshBackupInfo();
@@ -627,11 +588,6 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
         setRemoteSnaps([]);
         toast(`读取远端失败：${normalizeError(e).message}`, "error");
       });
-  };
-
-  const openCloudImport = () => {
-    setCloudImportOpen(true);
-    refreshRemote();
   };
 
   const restoreFromCloud = async (snapshotId: string) => {
@@ -688,22 +644,6 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
     }
   };
 
-  const doPrune = async () => {
-    setCloudBusy(true);
-    try {
-      const n = await cloudPrune(1);
-      toast(
-        n > 0 ? `已清理旧备份，删除 ${n} 封邮件（只保留最新一份）` : "没有需要清理的旧备份",
-        "success",
-      );
-      refreshRemote();
-    } catch (e) {
-      toast(`清理失败：${normalizeError(e).message}`, "error");
-    } finally {
-      setCloudBusy(false);
-    }
-  };
-
   const doPruneAll = async () => {
     setPruneAllBusy(true);
     try {
@@ -718,58 +658,56 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
     }
   };
 
-  const refreshConflicts = () => {
-    listConflicts()
-      .then(setConflicts)
-      .catch(() => setConflicts([]));
-  };
-
-  const doPurgeConflict = async (id: string) => {
-    try {
-      await softDelete(id);
-      refreshConflicts();
-      toast("冲突副本已移入回收站");
-    } catch (e) {
-      toast(`删除失败：${normalizeError(e).message}`, "error");
-    }
-  };
-
-  // 打开相关分组时拉取真实状态（应用锁、数据目录/快照、备份信息、冲突副本）。
+  // 打开相关分组时拉取真实状态（应用锁、数据目录、备份信息）。
   useEffect(() => {
-    if (group === "隐私与安全") refreshLock();
-    if (group === "数据管理") {
-      refreshDirs();
-      refreshConflicts();
-    }
-    if (group === "备份与云存储") {
+    if (group === "privacy") refreshLock();
+    if (group === "data") refreshDirs();
+    if (group === "backup") {
       refreshBackupInfo();
       refreshCloud();
     }
   }, [group]);
 
   return (
-    <section className="sj-page sj-page--wide">
-      <div className="sj-set-layout">
+    <>
+    <section className="sj-set-layout">
+      <aside className="sj-set-side">
+        {onBack && (
+          <div className="sj-set-side__top">
+            <button
+              type="button"
+              className="sj-set-back"
+              onClick={onBack}
+              aria-label="返回主界面"
+              title="返回主界面"
+            >
+              <Icon name="chevron-left" size={18} />
+            </button>
+          </div>
+        )}
         <nav className="sj-set-nav" aria-label="设置分组">
           {GROUPS.map((g) => (
             <button
-              key={g}
+              key={g.id}
               type="button"
-              className={g === group ? "active" : ""}
-              aria-current={g === group ? "true" : undefined}
-              onClick={() => setGroup(g)}
+              className={g.id === group ? "active" : ""}
+              aria-current={g.id === group ? "true" : undefined}
+              onClick={() => setGroup(g.id)}
             >
-              {g}
+              <Icon name={g.icon} size={18} />
+              <span>{g.label}</span>
             </button>
           ))}
         </nav>
+        <InkWash className="sj-set-ink" />
+      </aside>
 
-        <div>
-          {group === "外观" && (
-            <div className="sj-set-group">
-              <div className="sj-set-card__label">外观</div>
-              <div className="sj-set-card">
-                <Row label="主题" hint="跟随系统会自动切换深浅色。">
+      <div className="sj-set-main">
+        <div className="sj-set-inner">
+          {group === "appearance" && (
+            <>
+              <SetSection title="外观">
+                <Row label="主题">
                   <SelectInput
                     aria-label="主题"
                     value={themeMode}
@@ -780,6 +718,26 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
                     <option value="dark">深色</option>
                   </SelectInput>
                 </Row>
+                <Row label="导航栏模式">
+                  <div className="sj-seg" role="radiogroup" aria-label="导航栏模式">
+                    <button
+                      type="button"
+                      className={"sj-seg__btn" + (s.navMode === "sidebar" ? " is-active" : "")}
+                      aria-pressed={s.navMode === "sidebar"}
+                      onClick={() => set({ navMode: "sidebar" })}
+                    >
+                      侧边栏
+                    </button>
+                    <button
+                      type="button"
+                      className={"sj-seg__btn" + (s.navMode === "capsule" ? " is-active" : "")}
+                      aria-pressed={s.navMode === "capsule"}
+                      onClick={() => set({ navMode: "capsule" })}
+                    >
+                      悬浮胶囊
+                    </button>
+                  </div>
+                </Row>
                 <Row label="纸张质感" hint="极轻微纸纹，不影响阅读。">
                   <Toggle
                     checked={s.paperTexture}
@@ -787,7 +745,7 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
                     label="纸张质感"
                   />
                 </Row>
-                <Row label="顶部天气" hint="开启并填写城市后联网获取。">
+                <Row label="顶部天气" hint="获取天气需要联网。">
                   <Toggle
                     checked={s.weatherEnabled}
                     onChange={(v) => set({ weatherEnabled: v })}
@@ -796,7 +754,7 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
                   />
                 </Row>
                 {s.weatherEnabled && (
-                  <Row label="天气城市" hint="首页日期旁显示温度。">
+                  <Row label="天气城市">
                     <TextInput
                       aria-label="天气城市"
                       placeholder="例如：杭州"
@@ -807,10 +765,10 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
                   </Row>
                 )}
                 {!netOn && <div className="sj-set-row sj-set-row--hintonly">{netHint}</div>}
-              </div>
-              <div className="sj-set-card__label">正文</div>
-              <div className="sj-set-card">
-                <Row label="正文文字" hint="只影响日记正文。">
+              </SetSection>
+
+              <SetSection title="正文">
+                <Row label="正文字体">
                   <SelectInput
                     aria-label="正文字体"
                     value={s.bodyFont}
@@ -823,7 +781,7 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
                     <option value="wenkai">霞鹜文楷</option>
                   </SelectInput>
                 </Row>
-                <Row label="正文大小" hint="即时生效并保存。">
+                <Row label="正文大小">
                   <SelectInput
                     aria-label="正文大小"
                     value={s.fontSize}
@@ -837,22 +795,17 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
                     <option value="xl">最大 · 24px</option>
                   </SelectInput>
                 </Row>
-              </div>
-            </div>
-          )}
+              </SetSection>
 
-          {group === "写作" && (
-            <div className="sj-set-group">
-              <div className="sj-set-card__label">书写</div>
-              <div className="sj-set-card">
-                <Row label="显示每日题记" hint="标题为空时显示，开始书写后隐藏。">
+              <SetSection title="书写">
+                <Row label="显示每日题记">
                   <Toggle
                     checked={s.epigraph}
                     onChange={(v) => set({ epigraph: v })}
                     label="显示每日题记"
                   />
                 </Row>
-                <Row label="行距" hint="改善长时间阅读体验。">
+                <Row label="行距">
                   <SelectInput
                     aria-label="行距"
                     value={s.lineHeight}
@@ -865,24 +818,20 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
                     <option value="loose">舒展 · 2.0</option>
                   </SelectInput>
                 </Row>
-              </div>
-            </div>
+              </SetSection>
+            </>
           )}
 
-          {group === "分类管理" && (
+          {group === "categories" && (
             <>
               <CategoriesPanel />
               <MemoCategoriesPanel />
             </>
           )}
-          {group === "备份与云存储" && (
-            <div className="sj-set-group">
-              {/* 区块 1：安全与加密 */}
-              <div className="sj-bk-block">
-                <div className="sj-bk-head">
-                  <Icon name="lock" size={16} className="sj-ic" /> 安全与加密
-                </div>
-                <Row label="加密备份" hint="本地与云端备份统一加密。">
+          {group === "backup" && (
+            <>
+              <SetSection title="备份加密">
+                <Row label="加密备份" hint="本地与云端备份统一加密，口令由你保管。">
                   <Toggle checked={encrypt} onChange={onToggleEncrypt} label="加密备份" />
                 </Row>
                 {encrypt && (
@@ -911,12 +860,7 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
                       </div>
                     </Row>
                     {pwMode === "persistent" ? (
-                      <Row
-                        label="口令状态"
-                        hint={
-                          hasPw ? "已保存在系统安全凭证中，仅在本机使用。" : "尚未设置备份口令。"
-                        }
-                      >
+                      <Row label="备份口令">
                         {hasPw ? (
                           <Button
                             variant="secondary"
@@ -936,33 +880,46 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
                         )}
                       </Row>
                     ) : (
-                      <p className="sj-warn">
-                        每次备份或恢复时均需临时输入口令。系统绝不保存，用完即毁。
-                      </p>
+                      <div className="sj-set-row sj-set-row--hintonly">
+                        <p className="sj-warn">
+                          每次备份或恢复时均需临时输入口令。系统绝不保存，用完即毁。
+                        </p>
+                      </div>
                     )}
-                    <p className="sj-danger">
-                      <Icon name="alert-bell" size={15} className="sj-ic" />{" "}
-                      口令不存储、无法找回；请务必牢记。
-                    </p>
+                    <div className="sj-set-row sj-set-row--hintonly">
+                      <p className="sj-danger">
+                        <Icon name="alert-bell" size={15} className="sj-ic" />{" "}
+                        口令不存储、无法找回；请务必牢记。
+                      </p>
+                    </div>
                   </>
                 )}
-              </div>
+              </SetSection>
 
-              {/* 区块 2：本地备份 */}
-              <div className="sj-bk-block">
-                <div className="sj-bk-head">
-                  <Icon name="storage-box" size={16} className="sj-ic" /> 本地备份
-                </div>
+              <SetSection title="本地备份">
                 {encrypt ? (
                   <>
-                    <Row label="最近一次备份" hint="包含日记、媒体与分类。" top>
+                    <Row label="将数据保存到本地">
+                      <Button variant="primary" loading={creating} onClick={doCreateBackup}>
+                        立即备份
+                      </Button>
+                    </Row>
+                    <Row label="从本地读取备份">
+                      <Button onClick={startRestore}>恢复备份</Button>
+                    </Row>
+                    <Row label="最近一次备份" top wide>
                       {lastBk === undefined ? (
                         <span className="sj-note">读取中…</span>
                       ) : lastBk ? (
-                        <span className="sj-ctl">
-                          <span>
-                            {new Date(lastBk.atMs).toLocaleString()}（加密）· {lastBk.entries} 篇 ·{" "}
-                            {lastBk.path.split(/[\\/]/).pop()}
+                        <span className="sj-bk-last">
+                          <span className="sj-bk-last__meta">
+                            <span>
+                              {new Date(lastBk.atMs).toLocaleString()}（加密）· {lastBk.entries}{" "}
+                              篇
+                            </span>
+                            <span className="sj-bk-last__file">
+                              {lastBk.path.split(/[\\/]/).pop()}
+                            </span>
                           </span>
                           <Button variant="secondary" onClick={doRevealBackup}>
                             <Icon name="open-folder" size={16} className="sj-ic" /> 打开所在文件夹
@@ -972,142 +929,122 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
                         <span className="sj-note">尚无备份</span>
                       )}
                     </Row>
-                    <Row label="生成加密备份" hint="把全部日记与媒体加密后保存到本地。">
-                      <Button variant="primary" loading={creating} onClick={doCreateBackup}>
-                        生成加密备份
-                      </Button>
-                    </Row>
-                    <Row label="从本地恢复" hint="先预览差异，再合并；同键冲突不覆盖。">
-                      <Button onClick={startRestore}>从本地恢复</Button>
-                    </Row>
                   </>
                 ) : (
                   <>
-                    <Row
-                      label="导出全量数据"
-                      hint="打包全部日记、分类与媒体保存到本地，可跨设备带走。"
-                    >
+                    <Row label="将数据保存到本地">
                       <Button variant="primary" loading={bundleBusy} onClick={doExportBundle}>
-                        导出
+                        导出备份
                       </Button>
                     </Row>
-                    <Row
-                      label="从本地导入"
-                      hint="从备份包导入；导入前先校验并预览。同键冲突不覆盖。"
-                    >
+                    <Row label="从本地读取备份">
                       <Button disabled={bundleBusy} onClick={startImport}>
-                        选择并导入
+                        恢复备份
                       </Button>
                     </Row>
                   </>
                 )}
-              </div>
+              </SetSection>
 
-              {/* 区块 3：云端备份 */}
-              <div className="sj-bk-block">
-                <div className="sj-bk-head">
-                  <Icon name="cloud" size={16} className="sj-ic" /> 云端备份
-                </div>
+              <SetSection title="云端备份">
                 {cloudCfg ? (
                   <>
                     <Row label="启用云端备份" hint="默认关闭；开启后才会联网。">
                       <Toggle
                         checked={cloudCfg.enabled}
-                        onChange={(v) =>
-                          patchCloud({ enabled: v, ...(v ? { provider: "imap" as const } : {}) })
-                        }
+                        onChange={(v) => void toggleCloudEnabled(v)}
                         label="启用云端备份"
-                        disabled={!netOn}
+                        disabled={!netOn || cloudBusy}
                       />
                     </Row>
                     {!netOn && <div className="sj-set-row sj-set-row--hintonly">{netHint}</div>}
                     {cloudCfg.enabled && (
                       <>
-                        <Row label="邮箱账号" hint="使用你自有邮箱，不暴露应用身份。" top>
-                          <span className="sj-ctl">
-                            <TextInput
-                              value={cloudCfg.email}
-                              onChange={(e) => patchCloud({ email: e.currentTarget.value })}
-                              placeholder="you@qq.com"
-                              aria-label="邮箱地址"
-                            />
-                            <Button loading={cloudBusy} disabled={!netOn} onClick={saveCloud}>
-                              保存
-                            </Button>
-                          </span>
-                        </Row>
-                        <Row label="备份文件夹" hint="用于存放备份邮件的文件夹，建议用 sujian。">
+                        <Row label="邮箱账号" top>
                           <TextInput
-                            value={cloudCfg.folder}
-                            onChange={(e) => patchCloud({ folder: e.currentTarget.value })}
-                            aria-label="备份文件夹"
+                            className="sj-cloud-input"
+                            value={cloudCfg.email}
+                            onChange={(e) => patchCloud({ email: e.currentTarget.value })}
+                            placeholder="you@qq.com"
+                            aria-label="邮箱地址"
                           />
                         </Row>
-                        <Row
-                          label="授权码"
-                          top
-                          wide
-                          hint={
-                            cloudHasAuth
-                              ? "已保存于系统安全凭证。"
-                              : "QQ 邮箱的 IMAP/SMTP 授权码，不是登录密码。"
-                          }
-                        >
-                          <span className="sj-ctl">
-                            <TextInput
-                              type="password"
-                              value={authInput}
-                              onChange={(e) => setAuthInput(e.currentTarget.value)}
-                              placeholder={
-                                cloudHasAuth ? "已保存（输入以修改）" : "IMAP/SMTP 授权码"
-                              }
-                              autoComplete="new-password"
-                              aria-label="授权码"
-                            />
-                            <Button
-                              disabled={cloudBusy || !authInput.trim() || !netOn}
-                              onClick={saveAuth}
-                            >
-                              修改
-                            </Button>
-                            {cloudHasAuth && (
-                              <Button
-                                variant="secondary"
-                                disabled={cloudBusy || !netOn}
-                                onClick={clearAuth}
-                              >
-                                清除
-                              </Button>
-                            )}
-                            <Button
-                              variant="secondary"
-                              disabled={cloudBusy || !cloudHasAuth || !netOn}
-                              onClick={testConn}
-                            >
-                              <Icon name="plug" size={16} className="sj-ic" /> 测试连接
-                            </Button>
-                          </span>
+                        <Row label="云端备份文件夹名称">
+                          <TextInput
+                            className="sj-cloud-input"
+                            value={cloudCfg.folder}
+                            onChange={(e) => patchCloud({ folder: e.currentTarget.value })}
+                            aria-label="云端备份文件夹名称"
+                          />
                         </Row>
-                        <Row label="操作" hint="上传当前数据，或从云端恢复。" top>
+                        <Row label="授权码" top>
+                          <TextInput
+                            className="sj-cloud-input"
+                            type="password"
+                            value={authInput}
+                            onChange={(e) => {
+                              setAuthInput(e.currentTarget.value);
+                              setCloudDirty(true);
+                              setCloudConn(null);
+                            }}
+                            placeholder={
+                              cloudHasAuth ? "已保存（输入以修改）" : "IMAP/SMTP 授权码"
+                            }
+                            autoComplete="new-password"
+                            aria-label="授权码"
+                          />
+                        </Row>
+                        <Row label="保存与连接" top>
                           <span className="sj-ctl">
                             <Button
                               variant="primary"
                               loading={cloudBusy}
                               disabled={!netOn}
-                              onClick={() => void doCloudBackup()}
+                              onClick={() => void saveCloud()}
                             >
-                              更新备份
+                              保存
                             </Button>
                             <Button
                               variant="secondary"
-                              disabled={!cloudHasAuth || !netOn}
-                              onClick={openCloudImport}
+                              className={
+                                "sj-conn-btn" +
+                                (cloudConn === "ok"
+                                  ? " is-ok"
+                                  : cloudConn === "fail"
+                                    ? " is-fail"
+                                    : "")
+                              }
+                              disabled={cloudBusy || !netOn || cloudDirty || !cloudHasAuth}
+                              onClick={testConn}
                             >
-                              <Icon name="restore" size={16} className="sj-ic" /> 从云端恢复
+                              {cloudConn === "ok" ? (
+                                <Icon name="check" size={16} className="sj-ic" />
+                              ) : cloudConn === "fail" ? (
+                                <Icon name="x" size={16} className="sj-ic" />
+                              ) : (
+                                <Icon name="plug" size={16} className="sj-ic" />
+                              )}
+                              测试连接
+                            </Button>
+                          </span>
+                        </Row>
+                        <Row
+                          label="云端备份操作"
+                          hint={cloudReady ? undefined : "保存并测试连接成功后可操作。"}
+                          top
+                        >
+                          <span className="sj-ctl">
+                            <Button
+                              variant="primary"
+                              loading={cloudBusy}
+                              disabled={!cloudReady}
+                              onClick={() => void doCloudBackup()}
+                            >
+                              立即备份
                             </Button>
                             <Button
-                              variant="ghost"
-                              disabled={!cloudHasAuth || !netOn || cloudBusy}
+                              variant="secondary"
+                              disabled={!cloudReady || cloudBusy}
                               onClick={() => setCloudFullOpen(true)}
                             >
                               全量上传
@@ -1119,7 +1056,7 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
                             <div className="sj-cloud-progress-label">
                               {cloudProgress.stage === "pack"
                                 ? "正在加密并上传…"
-                                : `上传中 ${cloudProgress.done}/${cloudProgress.total} 分片`}
+                                : `上传中 ${cloudProgress.done}/${cloudProgress.total} 项（数据块与清单）`}
                             </div>
                             <div className="sj-cloud-progress-track">
                               <div
@@ -1140,113 +1077,108 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
                             </div>
                           </div>
                         )}
+                        <Row label="云端备份列表" hint="列出邮箱中的备份，可恢复或删除。" top>
+                          <span className="sj-ctl">
+                            <Button disabled={!cloudReady || cloudBusy} onClick={refreshRemote}>
+                              <Icon name="refresh" size={16} className="sj-ic" /> 刷新列表
+                            </Button>
+                            <Button
+                              variant="destructive"
+                              disabled={!cloudReady || cloudBusy}
+                              onClick={() => setPruneAllOpen(true)}
+                            >
+                              <Icon name="x-circle" size={16} className="sj-ic" /> 清空云端备份
+                            </Button>
+                          </span>
+                        </Row>
+                        {remoteSnaps !== undefined && (
+                          <table className="sj-snap-table">
+                            <thead>
+                              <tr>
+                                <th>备份时间</th>
+                                <th>大小</th>
+                                <th>状态</th>
+                                <th>操作</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {remoteSnaps.length === 0 ? (
+                                <tr>
+                                  <td colSpan={4} className="sj-note">
+                                    云端暂无备份，请核对邮箱与文件夹设置。
+                                  </td>
+                                </tr>
+                              ) : (
+                                remoteSnaps.map((rs) => (
+                                  <tr key={rs.snapshotId}>
+                                    <td>
+                                      {rs.dateMs
+                                        ? new Date(rs.dateMs).toLocaleString()
+                                        : "（未知时间）"}
+                                    </td>
+                                    <td>{(rs.bundleLen / 1024 / 1024).toFixed(1)} MB</td>
+                                    <td>
+                                      {rs.complete ? "完整" : `${rs.have}/${rs.total} 块（不完整）`}
+                                    </td>
+                                    <td>
+                                      <span className="sj-cloud-acts">
+                                        <Button
+                                          variant="secondary"
+                                          disabled={
+                                            cloudRestoreBusy || !rs.complete || !cloudReady
+                                          }
+                                          onClick={() => restoreFromCloud(rs.snapshotId)}
+                                        >
+                                          从备份恢复
+                                        </Button>
+                                        <Button
+                                          variant="primary"
+                                          disabled={
+                                            cloudRestoreBusy || !rs.complete || !cloudReady
+                                          }
+                                          onClick={() => setFullRestoreSnap(rs)}
+                                        >
+                                          覆盖恢复
+                                        </Button>
+                                        <Button
+                                          variant="destructive"
+                                          disabled={cloudBusy || !cloudReady}
+                                          onClick={() => deleteCloud(rs.snapshotId)}
+                                        >
+                                          删除
+                                        </Button>
+                                      </span>
+                                    </td>
+                                  </tr>
+                                ))
+                              )}
+                            </tbody>
+                          </table>
+                        )}
                       </>
                     )}
                   </>
                 ) : (
                   <p className="sj-note">云端备份需在桌面应用内配置。</p>
                 )}
-              </div>
-
-              {/* 区块 4：远端快照列表 */}
-              {cloudCfg?.enabled && (
-                <div className="sj-bk-block">
-                  <div className="sj-bk-head">
-                    <Icon name="archive-scrolls" size={16} className="sj-ic" /> 云端历史快照
-                  </div>
-                  <Row label="快照管理" hint="列出邮箱中的备份，可恢复或删除。" top wide>
-                    <span className="sj-ctl">
-                      <Button disabled={cloudBusy || !netOn} onClick={refreshRemote}>
-                        <Icon name="refresh" size={16} className="sj-ic" /> 刷新列表
-                      </Button>
-                      <Button variant="secondary" disabled={cloudBusy || !netOn} onClick={doPrune}>
-                        <Icon name="trash" size={16} className="sj-ic" /> 清理旧备份
-                      </Button>
-                      <Button
-                        variant="destructive"
-                        disabled={cloudBusy || !netOn}
-                        onClick={() => setPruneAllOpen(true)}
-                      >
-                        <Icon name="x-circle" size={16} className="sj-ic" /> 清空云端备份
-                      </Button>
-                    </span>
-                  </Row>
-                  {remoteSnaps !== undefined && (
-                    <table className="sj-snap-table">
-                      <thead>
-                        <tr>
-                          <th>备份时间</th>
-                          <th>大小</th>
-                          <th>状态</th>
-                          <th>操作</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {remoteSnaps.length === 0 ? (
-                          <tr>
-                            <td colSpan={4} className="sj-note">
-                              云端暂无备份，请核对邮箱与文件夹设置。
-                            </td>
-                          </tr>
-                        ) : (
-                          remoteSnaps.map((rs) => (
-                            <tr key={rs.snapshotId}>
-                              <td>
-                                {rs.dateMs ? new Date(rs.dateMs).toLocaleString() : "（未知时间）"}
-                              </td>
-                              <td>{(rs.bundleLen / 1024 / 1024).toFixed(1)} MB</td>
-                              <td>
-                                {rs.complete ? "完整" : `${rs.have}/${rs.total} 片（不完整）`}
-                              </td>
-                              <td>
-                                <span className="sj-cloud-acts">
-                                  <Button
-                                    variant="secondary"
-                                    disabled={cloudRestoreBusy || !rs.complete || !netOn}
-                                    onClick={() => restoreFromCloud(rs.snapshotId)}
-                                  >
-                                    读取更新
-                                  </Button>
-                                  <Button
-                                    variant="primary"
-                                    disabled={cloudRestoreBusy || !rs.complete || !netOn}
-                                    onClick={() => setFullRestoreSnap(rs)}
-                                  >
-                                    全量备份
-                                  </Button>
-                                  <Button
-                                    variant="destructive"
-                                    disabled={cloudBusy || !netOn}
-                                    onClick={() => deleteCloud(rs.snapshotId)}
-                                  >
-                                    删除
-                                  </Button>
-                                </span>
-                              </td>
-                            </tr>
-                          ))
-                        )}
-                      </tbody>
-                    </table>
-                  )}
-                </div>
-              )}
-            </div>
+              </SetSection>
+            </>
           )}
-          {group === "隐私与安全" && (
-            <div className="sj-set-group">
-              <div className="sj-set-card__label">联网</div>
-              <div className="sj-set-card">
-                <Row label="允许联网" hint="关闭后，天气、云端备份等需要联网的功能将全部禁用。">
+          {group === "privacy" && (
+            <>
+              <SetSection title="联网">
+                <Row
+                  label="允许联网"
+                  hint="关闭后，天气、云端备份等需要联网的功能将全部禁用。"
+                >
                   <Toggle
                     checked={netOn}
                     onChange={(v) => set({ networkEnabled: v })}
                     label="允许联网"
                   />
                 </Row>
-              </div>
-              <div className="sj-set-card__label">应用锁</div>
-              <div className="sj-set-card">
+              </SetSection>
+              <SetSection title="应用锁">
                 {lockOn === null ? (
                   <p className="sj-note">正在读取应用锁状态…</p>
                 ) : lockOn ? (
@@ -1254,7 +1186,7 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
                     <Row label="应用锁" hint="当前已开启。">
                       <span className="sj-cat-has">已开启</span>
                     </Row>
-                    <Row label="关闭应用锁" hint="需输入当前 PIN。" top>
+                    <Row label="关闭应用锁" hint="输入当前 PIN 以关闭。" top>
                       <div className="sj-import-strategy">
                         <TextInput
                           type="password"
@@ -1265,14 +1197,14 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
                           placeholder="当前 PIN"
                         />
                         <Button loading={lockBusy} disabled={!lockOffPin} onClick={disableLock}>
-                          关闭
+                          关闭应用锁
                         </Button>
                       </div>
                     </Row>
                   </>
                 ) : (
                   <>
-                    <Row label="开启应用锁" hint="4–8 位数字 PIN，无法找回。">
+                    <Row label="开启应用锁" hint="设置 4–8 位数字 PIN；口令无法找回，请牢记。">
                       <div className="sj-import-strategy">
                         <TextInput
                           type="password"
@@ -1302,76 +1234,29 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
                     </Row>
                   </>
                 )}
-              </div>
-            </div>
+              </SetSection>
+            </>
           )}
-          {group === "数据管理" && (
-            <div className="sj-set-group">
-              <div className="sj-set-card__label">数据</div>
-              <div className="sj-set-card">
-                <Row label="数据目录" hint="日记数据库、媒体与快照都保存在本机此目录。" top>
-                  <div className="sj-import-strategy">
-                    <small className="sj-note">{dirs?.dataDir ?? "读取中…"}</small>
+          {group === "data" && (
+            <>
+              <SetSection title="数据">
+                <Row label="数据目录" hint="日记数据库与媒体保存在本机此目录。" top wide>
+                  <div className="sj-datadir">
+                    <span className="sj-datadir__path">{dirs?.dataDir ?? "读取中…"}</span>
                     <Button onClick={doOpenDir}>打开目录</Button>
                   </div>
                 </Row>
-                <Row
-                  label="本地快照"
-                  hint="生成一致性数据库副本；加密备份请在「备份与云存储」中生成。"
-                  top
-                >
-                  <div className="sj-import-strategy">
-                    <Button loading={snapBusy} onClick={doCreateSnapshot}>
-                      创建快照
-                    </Button>
-                    <small className="sj-note">当前 {snaps?.length ?? 0} 个本地快照</small>
-                  </div>
-                </Row>
-                <Row label="导出诊断包" hint="仅运行环境元信息，保存到系统下载目录。">
-                  <Button loading={exporting} onClick={exportDiagnostics}>
-                    导出诊断
-                  </Button>
-                </Row>
-                <Row label="冲突副本" hint="导入或恢复产生的重复条目会保留为副本，可在此清理。">
-                  <Button onClick={refreshConflicts}>查看</Button>
-                </Row>
-              </div>
-              {conflicts && (
-                <div className="sj-trash">
-                  {conflicts.length === 0 ? (
-                    <p className="sj-note">没有冲突副本。</p>
-                  ) : (
-                    conflicts.map((t) => (
-                      <div key={t.id} className="sj-trash-row">
-                        <span>
-                          {fmtDate(t.entryDate)} · {labelOf(categories, t.categoryKey)}
-                          {t.title ? ` · ${t.title}` : ""}
-                        </span>
-                        <span className="sj-trash-actions">
-                          <button
-                            type="button"
-                            className="sj-cat-del sj-cat-del--danger"
-                            onClick={() => doPurgeConflict(t.id)}
-                          >
-                            移入回收站
-                          </button>
-                        </span>
-                      </div>
-                    ))
-                  )}
-                </div>
-              )}
-              <div className="sj-set-card__label">危险操作</div>
-              <div className="sj-set-card">
-                <Row label="清空所有数据" hint="移入回收站，30 天后永久删除。">
+              </SetSection>
+              <SetSection title="危险操作">
+                <Row label="清空所有数据" hint="先移入回收站，30 天后永久删除。">
                   <Button variant="destructive" onClick={() => setClearOpen(true)}>
                     清空
                   </Button>
                 </Row>
-              </div>
-            </div>
+              </SetSection>
+            </>
           )}
-          {group === "关于素笺" && (
+          {group === "about" && (
             <div className="sj-about">
               <span className="sj-about__mark" aria-hidden>
                 <Icon name="feather" size={44} />
@@ -1384,7 +1269,8 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
             </div>
           )}
         </div>
-      </div>
+        </div>
+      </section>
 
       {importCtx && (
         <Dialog
@@ -1499,7 +1385,7 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
         open={pruneAllOpen}
         onClose={() => setPruneAllOpen(false)}
         title="清空云端备份？"
-        description="将删除当前备份文件夹内本应用上传的全部备份邮件，不可恢复。只想保留最新一份时，请用「清理旧备份」。"
+        description="将删除当前云端备份文件夹内本应用上传的全部备份邮件，不可恢复。"
         footer={
           <>
             <Button onClick={() => setPruneAllOpen(false)}>取消</Button>
@@ -1509,45 +1395,6 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
           </>
         }
       />
-
-      <Dialog
-        open={cloudImportOpen}
-        onClose={() => setCloudImportOpen(false)}
-        title="从云端导入备份"
-        description="选择要导入的云端快照；加密快照需输入口令，导入前会先预览差异。"
-        footer={<Button onClick={() => setCloudImportOpen(false)}>关闭</Button>}
-      >
-        {remoteSnaps === undefined ? (
-          <p className="sj-note">正在读取云端快照…</p>
-        ) : remoteSnaps.length === 0 ? (
-          <p className="sj-note">
-            云端暂无备份。请核对「备份文件夹 / 邮箱地址」是否与上传时完全一致（重装后可能已重置）。
-          </p>
-        ) : (
-          <div className="sj-cloud-list">
-            {remoteSnaps.map((rs) => (
-              <div className="sj-cloud-row" key={rs.snapshotId}>
-                <span className="sj-cloud-meta">
-                  {rs.dateMs ? new Date(rs.dateMs).toLocaleString() : "（未知时间）"} ·{" "}
-                  {(rs.bundleLen / 1024 / 1024).toFixed(1)} MB · {rs.have}/{rs.total} 片
-                  {rs.complete ? "" : "（不完整）"}
-                </span>
-                <span className="sj-cloud-acts">
-                  <Button
-                    disabled={cloudRestoreBusy || !rs.complete}
-                    onClick={() => {
-                      setCloudImportOpen(false);
-                      void restoreFromCloud(rs.snapshotId);
-                    }}
-                  >
-                    导入
-                  </Button>
-                </span>
-              </div>
-            ))}
-          </div>
-        )}
-      </Dialog>
 
       <Dialog
         open={pwModal.open}
@@ -1605,7 +1452,7 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
         open={cloudFullOpen}
         onClose={() => setCloudFullOpen(false)}
         title="全量上传？"
-        description="将先清空当前云端备份（删除远端全部快照与对象），再把本地完整数据重新上传一遍。用于修复增量上传不完整的情况，耗时可能较长。"
+        description="将先清空当前云端备份（删除远端全部快照与数据块），再把本地完整数据重新上传一遍。耗时可能较长。"
         footer={
           <>
             <Button variant="ghost" onClick={() => setCloudFullOpen(false)}>
@@ -1627,7 +1474,7 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
       <Dialog
         open={fullRestoreSnap !== null}
         onClose={() => setFullRestoreSnap(null)}
-        title="全量备份（读取云端覆盖本地）？"
+        title="覆盖恢复（清空本地后用云端备份替换）？"
         description={
           fullRestoreSnap
             ? `将删除本机全部日记数据，改为完全使用 ${fullRestoreSnap.dateMs ? new Date(fullRestoreSnap.dateMs).toLocaleString() : "该"} 的云端备份。此操作不可撤销，请确认已在别处保存重要数据。`
@@ -1646,7 +1493,7 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
                 if (s) void fullRestoreFromCloud(s.snapshotId);
               }}
             >
-              全量还原
+              覆盖恢复
             </Button>
           </>
         }
@@ -1661,7 +1508,16 @@ export default function SettingsPage({ themeMode, onThemeMode }: PageProps) {
           </div>
         </div>
       )}
-    </section>
+    </>
+  );
+}
+
+function SetSection({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div className="sj-set-group">
+      <div className="sj-set-card__label">{title}</div>
+      <div className="sj-set-card">{children}</div>
+    </div>
   );
 }
 

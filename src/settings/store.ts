@@ -14,10 +14,16 @@ export interface UserSettings {
   weatherCity: string;
   /** 联网总开关（隐私与安全）：关闭后所有需要联网的功能禁用。 */
   networkEnabled: boolean;
+  /** 导航栏模式：侧边栏（默认）或顶部悬浮胶囊。 */
+  navMode: "sidebar" | "capsule";
   /** 侧栏导航是否收起为图标栏（PC 端手动切换）。 */
   navCollapsed: boolean;
   /** 移动端编辑工具栏中被隐藏的工具 id（undo/redo 不可隐藏）。 */
   hiddenTools: string[];
+  /** PC 日记顶栏快捷工具 id 列表（空白区域的自定义工具）。 */
+  quickToolsDiary: string[];
+  /** PC 备忘录顶栏快捷工具 id 列表。 */
+  quickToolsMemo: string[];
 }
 
 const KEY = "purenote:settings";
@@ -32,8 +38,11 @@ export const DEFAULTS: UserSettings = {
   weatherEnabled: false,
   weatherCity: "",
   networkEnabled: true,
+  navMode: "sidebar",
   navCollapsed: false,
   hiddenTools: [],
+  quickToolsDiary: [],
+  quickToolsMemo: [],
 };
 
 const FONT_SIZE: Record<UserSettings["fontSize"], string> = {
@@ -94,6 +103,7 @@ export function applySettings(s: UserSettings): void {
         : "var(--sj-font-ui)",
   );
   root.dataset.paper = s.paperTexture ? "on" : "off";
+  root.dataset.navMode = s.navMode;
 }
 
 export function useSettings(): UserSettings {

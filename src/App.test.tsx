@@ -1,6 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import App from "./App";
+import { DEFAULTS, setSettings } from "./settings/store";
+
+afterEach(() => setSettings(DEFAULTS));
 
 /** 快捷入口分组中的设置按钮（移动端底部导航同样含「设置」，需限定范围）。 */
 const topSettingsButton = () =>
@@ -34,5 +37,16 @@ describe("App 集成", () => {
     fireEvent.click(screen.getByLabelText("更多操作"));
     fireEvent.click(screen.getByText("切换深浅色"));
     expect(document.documentElement.dataset.theme).not.toBe(before);
+  });
+
+  it("设置页外观中可将导航栏模式切换为悬浮胶囊", () => {
+    render(<App />);
+    fireEvent.click(topSettingsButton());
+    const seg = screen.getByRole("radiogroup", { name: "导航栏模式" });
+    fireEvent.click(within(seg).getByRole("button", { name: "悬浮胶囊" }));
+    expect(document.documentElement.dataset.navMode).toBe("capsule");
+    expect(within(seg).getByRole("button", { name: "悬浮胶囊" }).getAttribute("aria-pressed")).toBe(
+      "true",
+    );
   });
 });

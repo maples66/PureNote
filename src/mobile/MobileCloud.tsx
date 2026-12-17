@@ -8,6 +8,7 @@ import {
   cloudFullRestore,
   cloudList,
   getBackupConfig,
+  getBackupPasswordStatus,
   restoreBackup,
   saveBackupConfig,
   saveBackupPassword,
@@ -28,6 +29,8 @@ function fmtDate(ms: number): string {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
+type Conn = "idle" | "ok" | "fail";
+
 /** 移动端邮箱云存储：填邮箱 + 授权码即可备份/恢复（QQ 邮箱 IMAP，rustls）。 */
 export default function MobileCloud() {
   const toast = useToast();
@@ -35,9 +38,10 @@ export default function MobileCloud() {
   const [hasAuth, setHasAuth] = useState(false);
   const [auth, setAuth] = useState("");
   const [pw, setPw] = useState("");
+  const [hasStoredPw, setHasStoredPw] = useState(false);
   const [snaps, setSnaps] = useState<RemoteSnapshotDTO[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
-  const [adv, setAdv] = useState(false);
+  const [conn, setConn] = useState<Conn>("idle");
   const [confirmDel, setConfirmDel] = useState<RemoteSnapshotDTO | null>(null);
   const [confirmFull, setConfirmFull] = useState(false);
   const [confirmFullRestore, setConfirmFullRestore] = useState<RemoteSnapshotDTO | null>(null);
@@ -49,12 +53,20 @@ export default function MobileCloud() {
         setHasAuth(v.hasAuthCode);
       })
       .catch(() => toast("读取云备份配置失败", "error"));
+    getBackupPasswordStatus()
+      .then(setHasStoredPw)
+      .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   if (!cfg) return <p className="sj-mc-loading">正在加载云备份配置…</p>;
 
-  const patch = (p: Partial<BackupConfigDTO>) => setCfg({ ...cfg, ...p });
+  // 编辑配置后需重新测试连接
+  const patch = (p: Partial<BackupConfigDTO>) => {
+    setCfg({ ...cfg, ...p });
+    setConn("idle");
+  };
+  const connected = conn === "ok";
 
   const save = async () => {
     setBusy("save");
@@ -67,8 +79,12 @@ export default function MobileCloud() {
         setHasAuth(true);
         setAuth("");
       }
-      if (pw) await saveBackupPassword(pw);
+      if (pw) {
+        await saveBackupPassword(pw);
+        setHasStoredPw(true);
+      }
       setCfg(next);
+      setConn("idle");
       toast("已保存云备份设置", "success");
     } catch (e) {
       toast(`保存失败：${(e as Error).message ?? e}`, "error");
@@ -81,8 +97,10 @@ export default function MobileCloud() {
     setBusy("test");
     try {
       await backupTestConnection();
+      setConn("ok");
       toast("连接成功，IMAP 可用", "success");
     } catch (e) {
+      setConn("fail");
       toast(`连接失败：${(e as Error).message ?? e}`, "error");
     } finally {
       setBusy(null);
@@ -90,14 +108,15 @@ export default function MobileCloud() {
   };
 
   const backup = async (full = false) => {
+    if (!connected) return;
     setBusy(full ? "full" : "backup");
     try {
       const r = await cloudBackup(pw, cfg.encrypt, full);
       toast(
         r
           ? full
-            ? `已全量重传 ${r.uploaded} 个对象`
-            : `已上传 ${r.uploaded} 个对象（跳过 ${r.skipped}）`
+            ? `已全量重传 ${r.uploaded} 个数据块`
+            : `已上传 ${r.uploaded} 个数据块（跳过 ${r.skipped}）`
           : "云备份完成",
         "success",
       );
@@ -111,18 +130,19 @@ export default function MobileCloud() {
   };
 
   const refresh = async () => {
+    if (!connected) return;
     setBusy("list");
     try {
       setSnaps(await cloudList());
     } catch (e) {
-      toast(`读取云端列表失败：${(e as Error).message ?? e}`, "error");
+      toast(`读取云备份列表失败：${(e as Error).message ?? e}`, "error");
     } finally {
       setBusy(null);
     }
   };
 
   const restore = async (s: RemoteSnapshotDTO) => {
-    if (!pw) return toast("请先在上方填写备份口令再恢复", "error");
+    if (!pw && !hasStoredPw) return toast("请先设置备份口令", "error");
     setBusy(s.snapshotId);
     try {
       const b = await cloudFetch(s.snapshotId);
@@ -135,9 +155,8 @@ export default function MobileCloud() {
     }
   };
 
-  // 全量备份（读取）：清空本地全部日记后，按所选快照完整还原。破坏性，弹窗二次确认。
   const fullRestore = async (s: RemoteSnapshotDTO) => {
-    if (!pw) return toast("请先在上方填写备份口令", "error");
+    if (!pw && !hasStoredPw) return toast("请先设置备份口令", "error");
     setBusy("fullrestore");
     try {
       const r = await cloudFullRestore(s.snapshotId, pw);
@@ -168,7 +187,6 @@ export default function MobileCloud() {
         <div className="sj-m-row">
           <div className="sj-m-row__main">
             <span className="sj-m-row-label">启用云端备份</span>
-            <span className="sj-m-row-hint">通过邮箱 IMAP 存放加密备份</span>
           </div>
           <div className="sj-m-row__ctrl">
             <Toggle
@@ -206,113 +224,95 @@ export default function MobileCloud() {
               type="password"
               value={pw}
               onChange={(e) => setPw(e.currentTarget.value)}
-              placeholder="备份口令（加密用，恢复需一致）"
+              placeholder={
+                hasStoredPw ? "已保存备份口令（留空则使用已存）" : "备份口令（加密用，恢复需一致）"
+              }
               aria-label="备份口令"
             />
           </div>
         </div>
       </div>
 
-      <button type="button" className="sj-mc-adv-toggle" onClick={() => setAdv((a) => !a)}>
-        <Icon name={adv ? "chevron-down" : "chevron-right"} size={16} />
-        高级设置（服务器 / 文件夹 / 前缀）
-      </button>
-      {adv && (
-        <div className="sj-m-group sj-mc-adv">
-          <div className="sj-m-row">
-            <div className="sj-m-row__main">
-              <span className="sj-m-row-label">IMAP 服务器</span>
-            </div>
-            <div className="sj-m-row__ctrl sj-mc-inline">
-              <TextInput
-                value={cfg.imapHost}
-                onChange={(e) => patch({ imapHost: e.currentTarget.value })}
-                aria-label="IMAP 服务器"
-              />
-              <TextInput
-                value={String(cfg.imapPort)}
-                onChange={(e) => patch({ imapPort: Number(e.currentTarget.value) || 0 })}
-                inputMode="numeric"
-                aria-label="IMAP 端口"
-                className="sj-mc-port"
-              />
-            </div>
-          </div>
-          <div className="sj-m-row">
-            <div className="sj-m-row__main">
-              <span className="sj-m-row-label">文件夹</span>
-            </div>
-            <div className="sj-m-row__ctrl sj-mc-inline">
-              <TextInput
-                value={cfg.folder}
-                onChange={(e) => patch({ folder: e.currentTarget.value })}
-                aria-label="文件夹"
-              />
-            </div>
-          </div>
-          <div className="sj-m-row">
-            <div className="sj-m-row__main">
-              <span className="sj-m-row-label">主题前缀</span>
-            </div>
-            <div className="sj-m-row__ctrl sj-mc-inline">
-              <TextInput
-                value={cfg.prefix}
-                onChange={(e) => patch({ prefix: e.currentTarget.value })}
-                aria-label="主题前缀"
-              />
-            </div>
-          </div>
-        </div>
-      )}
-
       <div className="sj-mc-actions">
-        <Button variant="primary" block disabled={!!busy} onClick={() => void save()}>
-          保存设置
-        </Button>
-        <div className="sj-mc-actions-row">
-          <Button variant="secondary" disabled={!!busy} onClick={() => void test()}>
+        <div className="sj-mc-actions-row sj-mc-actions-row--save">
+          <Button variant="primary" disabled={!!busy} onClick={() => void save()}>
+            保存设置
+          </Button>
+          <Button
+            variant="secondary"
+            disabled={!!busy}
+            onClick={() => void test()}
+            className="sj-mc-test"
+          >
+            {conn === "ok" ? (
+              <Icon name="check" size={16} className="sj-mc-ok" />
+            ) : conn === "fail" ? (
+              <Icon name="x" size={16} className="sj-mc-fail" />
+            ) : null}
             测试连接
-          </Button>
-          <Button variant="secondary" disabled={!!busy} onClick={() => void backup()}>
-            更新备份
-          </Button>
-          <Button variant="ghost" disabled={!!busy} onClick={() => setConfirmFull(true)}>
-            全量上传
-          </Button>
-          <Button variant="ghost" disabled={!!busy} onClick={() => void refresh()}>
-            刷新列表
           </Button>
         </div>
       </div>
 
       <div className="sj-m-section">
+        <div className="sj-m-section__title">云端备份操作</div>
+        <div className="sj-mc-actions-row sj-mc-actions-row--ops">
+          <Button variant="secondary" disabled={!!busy || !connected} onClick={() => void backup()}>
+            立即备份
+          </Button>
+          <Button
+            variant="secondary"
+            disabled={!!busy || !connected}
+            onClick={() => setConfirmFull(true)}
+          >
+            全量上传
+          </Button>
+          <Button variant="ghost" disabled={!!busy || !connected} onClick={() => void refresh()}>
+            读取云端备份列表
+          </Button>
+        </div>
+        {!connected && (
+          <p className="sj-mc-connhint">请先「保存设置」并「测试连接」成功后再操作云备份。</p>
+        )}
+      </div>
+
+      <div className="sj-m-section">
         <div className="sj-m-section__title">云端快照</div>
         <div className="sj-m-group">
-          {snaps.length === 0 && <p className="sj-mc-empty">还没有云端快照，点「更新备份」上传</p>}
+          {snaps.length === 0 && (
+            <p className="sj-mc-empty">
+              {connected ? "还没有云端快照，点「立即备份」上传" : "连接成功后可读取/上传云端快照"}
+            </p>
+          )}
           {snaps.map((s) => (
             <div key={s.snapshotId} className="sj-mc-snap">
               <div className="sj-mc-snap-main">
                 <span className="sj-mc-snap-date">{fmtDate(s.dateMs)}</span>
                 <span className="sj-mc-snap-meta">
-                  {fmtSize(s.bundleLen)} · {s.have}/{s.total} 对象{s.complete ? "" : "（不完整）"}
+                  {fmtSize(s.bundleLen)} · {s.have}/{s.total} 块{s.complete ? "" : "（不完整）"}
                 </span>
               </div>
               <div className="sj-mc-snap-acts">
                 <Button
                   variant="secondary"
-                  disabled={!!busy || !s.complete}
+                  disabled={!!busy || !connected || !s.complete}
                   onClick={() => void restore(s)}
                 >
                   读取更新
                 </Button>
                 <Button
                   variant="primary"
-                  disabled={!!busy || !s.complete}
+                  disabled={!!busy || !connected || !s.complete}
                   onClick={() => setConfirmFullRestore(s)}
                 >
                   全量备份
                 </Button>
-                <Button variant="ghost" disabled={!!busy} onClick={() => setConfirmDel(s)}>
+                <Button
+                  variant="ghost"
+                  className="sj-mc-snap-del"
+                  disabled={!!busy || !connected}
+                  onClick={() => setConfirmDel(s)}
+                >
                   删除
                 </Button>
               </div>
@@ -320,10 +320,6 @@ export default function MobileCloud() {
           ))}
         </div>
       </div>
-
-      <p className="sj-mc-note">
-        授权码/口令存于本机应用私有目录，仅用于连接你的邮箱；备份内容在离开设备前已加密。
-      </p>
 
       <Dialog
         open={confirmDel !== null}
@@ -357,7 +353,7 @@ export default function MobileCloud() {
         open={confirmFull}
         onClose={() => setConfirmFull(false)}
         title="全量上传？"
-        description="将清空当前云端备份后，重新上传本地完整数据（含所有媒体）。用于修复增量上传不完整的情况。耗时可能较长，请保持应用在前台。"
+        description="将先清空当前云端备份（删除远端全部快照与数据块），再把本地完整数据重新上传一遍（含所有媒体）。耗时可能较长，请保持应用在前台。"
         footer={
           <>
             <Button variant="ghost" onClick={() => setConfirmFull(false)}>

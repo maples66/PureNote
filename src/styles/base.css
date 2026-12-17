@@ -83,7 +83,6 @@ body {
 .sj-content,
 .sj-ed-scroll,
 .sj-set-main,
-.sj-settings-full__body,
 .sj-tl-list,
 .sj-cl-detail-inner,
 .sj-cl-grid-wrap {
@@ -92,7 +91,6 @@ body {
 .sj-content::-webkit-scrollbar,
 .sj-ed-scroll::-webkit-scrollbar,
 .sj-set-main::-webkit-scrollbar,
-.sj-settings-full__body::-webkit-scrollbar,
 .sj-tl-list::-webkit-scrollbar,
 .sj-cl-detail-inner::-webkit-scrollbar,
 .sj-cl-grid-wrap::-webkit-scrollbar {

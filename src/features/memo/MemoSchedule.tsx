@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import { Button, Dialog } from "../../components";
+import { Button, Dialog, Toggle } from "../../components";
 import type { MemoDTO } from "../../ipc/types";
-import { FREQ_LABELS, fmtDue, isRepeating, nextOccurrence, type Freq } from "./memoTime";
+import { FREQ_LABELS, fmtDateOnly, fmtDue, isRepeating, nextOccurrence, type Freq } from "./memoTime";
 import "./memo.css";
 
 const WD = ["日", "一", "二", "三", "四", "五", "六"]; // getDay(): 0=周日
@@ -12,6 +12,7 @@ export interface ScheduleValue {
   fdays: string | null;
   fmdates: string | null;
   ftime: number | null;
+  remind: boolean;
   deadline: number | null;
 }
 
@@ -38,6 +39,7 @@ export default function MemoSchedule({
   const [fmdates, setFmdates] = useState<string>(memo.fmdates ?? "");
   const [time, setTime] = useState<string>(minsToHHMM(memo.ftime ?? defaultMins(memo)));
   const [onceAt, setOnceAt] = useState<string>(toLocalInputValue(memo.deadline ?? Date.now()));
+  const [remind, setRemind] = useState<boolean>(memo.remind !== false);
 
   useEffect(() => {
     if (!open) return;
@@ -46,6 +48,7 @@ export default function MemoSchedule({
     setFmdates(memo.fmdates ?? "");
     setTime(minsToHHMM(memo.ftime ?? defaultMins(memo)));
     setOnceAt(toLocalInputValue(memo.deadline ?? Date.now()));
+    setRemind(memo.remind !== false);
   }, [open, memo]);
 
   const preview = useMemo(() => {
@@ -55,17 +58,20 @@ export default function MemoSchedule({
       fdays: freq === "custom" ? fdays.join(",") : null,
       fmdates: freq === "monthly" ? fmdates : null,
       ftime: hhmmToMins(time),
+      remind,
     };
     if (isRepeating(freq)) {
       const nx = nextOccurrence(temp, Date.now());
-      return nx ? `下次发生：${fmtDue(nx)}` : "暂无匹配的发生日";
+      if (!nx) return "暂无匹配的发生日";
+      return `下次发生：${remind ? fmtDue(nx) : fmtDateOnly(nx)}`;
     }
     if (freq === "once") {
       const dl = new Date(onceAt).getTime();
-      return Number.isNaN(dl) ? "请选择截止时间" : `截止：${fmtDue(dl)}`;
+      if (Number.isNaN(dl)) return remind ? "请选择截止时间" : "请选择截止日期";
+      return `截止：${remind ? fmtDue(dl) : fmtDateOnly(dl)}`;
     }
     return "不设提醒";
-  }, [memo, freq, fdays, fmdates, time, onceAt]);
+  }, [memo, freq, fdays, fmdates, time, onceAt, remind]);
 
   const apply = () => {
     let deadline: number | null = null;
@@ -83,6 +89,7 @@ export default function MemoSchedule({
       fdays: freq === "custom" ? (fdays.length ? fdays.join(",") : "1") : null,
       fmdates: freq === "monthly" ? (fmdates.trim() || "1") : null,
       ftime,
+      remind,
       deadline,
     });
     onClose();
@@ -93,7 +100,7 @@ export default function MemoSchedule({
       open={open}
       onClose={onClose}
       title="任务安排与提醒"
-      description="记录提醒时间与频次（用于计算下次发生与逾期），本机不会弹出系统通知。"
+      description="记录提醒时间与频次（用于计算下次发生与逾期），本机不会弹出系统通知；关闭提醒后仅按日期记录，不显示逾期。"
       footer={
         <>
           <Button onClick={onClose}>取消</Button>
@@ -155,6 +162,16 @@ export default function MemoSchedule({
         )}
 
         {(isRepeating(freq) || freq === "once") && (
+          <div className="sj-sched-switch">
+            <div>
+              <div className="sj-sched-switch-title">提醒</div>
+              <div className="sj-sched-switch-desc">关闭后仅按日期记录，不显示逾期状态</div>
+            </div>
+            <Toggle checked={remind} onChange={setRemind} label="提醒" />
+          </div>
+        )}
+
+        {(isRepeating(freq) || freq === "once") && remind && (
           <div className="sj-sched-field">
             <div className="sj-sched-sub">{freq === "once" ? "截止时间" : "提醒时间"}</div>
             {freq === "once" ? (
@@ -162,6 +179,18 @@ export default function MemoSchedule({
             ) : (
               <input type="time" className="sj-sched-input" value={time} onChange={(e) => setTime(e.target.value)} />
             )}
+          </div>
+        )}
+
+        {freq === "once" && !remind && (
+          <div className="sj-sched-field">
+            <div className="sj-sched-sub">截止日期</div>
+            <input
+              type="date"
+              className="sj-sched-input"
+              value={onceAt.slice(0, 10)}
+              onChange={(e) => setOnceAt(`${e.target.value}T${onceAt.slice(11, 16) || "00:00"}`)}
+            />
           </div>
         )}
 

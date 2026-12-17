@@ -18,6 +18,8 @@ export interface PageProps {
   onThemeMode: (next: ThemeMode) => void;
   /** 当前路由目标（仅编辑器消费）。 */
   route?: Route;
+  /** 离开设置独占页的回调（仅桌面设置页消费）。 */
+  onBack?: () => void;
 }
 
 /** 分类：颜色取自 tokens，键名待 M1 §5.3 与 DB categories 对齐。 */
@@ -26,6 +28,8 @@ export interface CategoryDef {
   label: string;
   color: string;
   icon: string;
+  /** 隐藏后不在书写界面显示（仍保留历史日记与分类数据）。 */
+  hidden?: boolean;
 }
 
 export const CATEGORIES: CategoryDef[] = [

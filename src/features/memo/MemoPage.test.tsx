@@ -3,8 +3,8 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import type { MemoCategoryDTO, MemoDTO } from "../../ipc/types";
 
 const CATS: MemoCategoryDTO[] = [
-  { key: "todo", label: "待办", color: "#647fa4", sortOrder: 0 },
-  { key: "idea", label: "灵感", color: "#a27e9b", sortOrder: 1 },
+  { key: "todo", label: "待办", color: "#647fa4", sortOrder: 0, hidden: false },
+  { key: "idea", label: "灵感", color: "#a27e9b", sortOrder: 1, hidden: false },
 ];
 
 function mk(id: string, title: string, extra: Partial<MemoDTO> = {}): MemoDTO {
@@ -21,6 +21,7 @@ function mk(id: string, title: string, extra: Partial<MemoDTO> = {}): MemoDTO {
     fdays: null,
     fmdates: null,
     ftime: null,
+    remind: true,
     deadline: null,
     done: false,
     doneAt: null,

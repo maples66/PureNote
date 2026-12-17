@@ -119,6 +119,10 @@ struct MemoCatRow {
     created_at: i64,
 }
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct MemoRow {
@@ -141,6 +145,8 @@ struct MemoRow {
     deleted_at: Option<i64>,
     created_at: i64,
     updated_at: i64,
+    #[serde(default = "default_true")]
+    remind: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -317,7 +323,7 @@ fn collect_data(conn: &Connection) -> Result<BundleData, AppError> {
     };
     let memos = {
         let mut s = conn
-            .prepare("SELECT id,title,body_json,plain_text,category_key,tasks_json,fav,pin,freq,fdays,fmdates,ftime,deadline,done,done_at,revision,deleted_at,created_at,updated_at FROM memos")
+            .prepare("SELECT id,title,body_json,plain_text,category_key,tasks_json,fav,pin,freq,fdays,fmdates,ftime,deadline,done,done_at,revision,deleted_at,created_at,updated_at,remind FROM memos")
             .map_err(db_err)?;
         let rows = s
             .query_map([], |r| {
@@ -341,6 +347,7 @@ fn collect_data(conn: &Connection) -> Result<BundleData, AppError> {
                     deleted_at: r.get(16)?,
                     created_at: r.get(17)?,
                     updated_at: r.get(18)?,
+                    remind: r.get::<_, i64>(19)? != 0,
                 })
             })
             .map_err(db_err)?;
@@ -903,7 +910,7 @@ pub fn import_bundle(
                 final_id = uuid::Uuid::new_v4().simple().to_string();
             }
             tx.execute(
-                "INSERT INTO memos(id,title,body_json,plain_text,category_key,tasks_json,fav,pin,freq,fdays,fmdates,ftime,deadline,done,done_at,revision,deleted_at,created_at,updated_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19)",
+                "INSERT INTO memos(id,title,body_json,plain_text,category_key,tasks_json,fav,pin,freq,fdays,fmdates,ftime,deadline,done,done_at,revision,deleted_at,created_at,updated_at,remind) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20)",
                 params![
                     final_id,
                     mo.title,
@@ -923,7 +930,8 @@ pub fn import_bundle(
                     mo.revision,
                     mo.deleted_at,
                     mo.created_at,
-                    mo.updated_at
+                    mo.updated_at,
+                    mo.remind as i64
                 ],
             )
             .map_err(db_err)?;

@@ -7,6 +7,12 @@
   margin: 0;
   padding: 24px 28px 20px;
 }
+/* 悬浮胶囊导航模式：主区更宽，加大页内留白避免双栏贴边 */
+@media (min-width: 901px) {
+  .sj-app.is-capsule .sj-cl-page {
+    padding: 28px 40px 24px;
+  }
+}
 
 /* 页头：标题 + 今天按钮 */
 .sj-cl-head {

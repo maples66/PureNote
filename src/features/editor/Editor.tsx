@@ -56,6 +56,7 @@ export interface EditorApi {
   setHeading: (level: number) => void;
   toggleBlockquote: () => void;
   toggleList: (ordered: boolean) => void;
+  toggleTaskList: () => void;
   toggleCode: () => void;
   clearMarks: () => void;
   toggleMark: (name: string) => void;
@@ -294,6 +295,7 @@ export default function Editor({
           setHeading: (level) => ctrl.setHeading(level),
           toggleBlockquote: () => ctrl.toggleBlockquote(),
           toggleList: (ordered) => ctrl.toggleList(ordered),
+          toggleTaskList: () => ctrl.toggleTaskList(),
           toggleCode: () => ctrl.toggleCode(),
           clearMarks: () => ctrl.clearMarks(),
           toggleMark: (name) => ctrl.toggleMark(name),

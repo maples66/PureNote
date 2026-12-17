@@ -1,7 +1,10 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, within } from "@testing-library/react";
 import AppShell from "./AppShell";
 import type { ViewId } from "./AppShell";
+import { DEFAULTS, setSettings } from "../settings/store";
+
+afterEach(() => setSettings(DEFAULTS));
 
 function renderShell(activeView: ViewId = "write") {
   const onNavigate = vi.fn();
@@ -58,5 +61,32 @@ describe("AppShell", () => {
   it("渲染 children 内容", () => {
     const { getByText } = renderShell();
     expect(getByText("内容区")).toBeTruthy();
+  });
+
+  it("顶部快捷入口可切换到悬浮胶囊导航，胶囊含全部 6 个入口", () => {
+    const { container, getByRole, queryByRole, onNavigate } = renderShell("write");
+    expect(queryByRole("navigation", { name: "悬浮导航" })).toBeNull();
+
+    fireEvent.click(getByRole("button", { name: "切换为悬浮导航" }));
+
+    expect(container.querySelector(".sj-app")?.className).toContain("is-capsule");
+    expect(queryByRole("complementary")).toBeNull();
+    const capsule = getByRole("navigation", { name: "悬浮导航" });
+    const labels = ["写日记", "备忘录", "日历", "时光轴", "统计", "回收站"];
+    const buttons = within(capsule).getAllByRole("button");
+    expect(buttons).toHaveLength(6);
+    for (const label of labels) {
+      expect(within(capsule).getByRole("button", { name: label })).toBeTruthy();
+    }
+    expect(within(capsule).getByRole("button", { name: "写日记" }).getAttribute("aria-current")).toBe(
+      "page",
+    );
+    fireEvent.click(within(capsule).getByRole("button", { name: "备忘录" }));
+    expect(onNavigate).toHaveBeenCalledWith("memo");
+
+    fireEvent.click(getByRole("button", { name: "切换为侧边栏导航" }));
+    expect(container.querySelector(".sj-app")?.className).not.toContain("is-capsule");
+    expect(queryByRole("navigation", { name: "悬浮导航" })).toBeNull();
+    expect(queryByRole("complementary")).toBeTruthy();
   });
 });

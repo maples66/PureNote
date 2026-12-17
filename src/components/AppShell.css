@@ -315,6 +315,49 @@
   display: none;
 }
 
+/* 第二种导航模式：顶部居中悬浮胶囊 Dock（隐藏侧栏，主区单栏）。 */
+.sj-app.is-capsule {
+  grid-template-columns: 1fr;
+}
+.sj-capsule {
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  transform: translateX(-50%);
+  height: 52px;
+  padding: 5px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--sj-canvas);
+  border: 1px solid var(--sj-line);
+  border-radius: 999px;
+  box-shadow: var(--sj-shadow-float);
+  z-index: 31;
+  pointer-events: auto;
+}
+.sj-capsule-item {
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  color: var(--sj-ink-2);
+  transition:
+    background 160ms ease-out,
+    color 160ms ease-out,
+    box-shadow 160ms ease-out;
+}
+.sj-capsule-item:hover {
+  background: var(--sj-surface-2);
+  color: var(--sj-ink);
+}
+.sj-capsule-item.active {
+  background: var(--sj-raised);
+  color: var(--sj-ink);
+  box-shadow: 0 2px 8px rgba(32, 28, 20, 0.1);
+}
+
 /* 手动收起导航（PC 端，由侧栏底部按钮切换）：仅图标栏 */
 .sj-side-toggle {
   position: relative;
@@ -384,6 +427,9 @@
     overflow: hidden;
   }
   .sj-sidebar {
+    display: none;
+  }
+  .sj-capsule {
     display: none;
   }
   .sj-main {

@@ -48,6 +48,7 @@ export default function MemoPage() {
 
   const categoryKey = tab.startsWith("cat:") ? tab.slice(4) : null;
   const view = tab === "fav" ? "fav" : "all";
+  const visibleCategories = useMemo(() => categories.filter((c) => !c.hidden), [categories]);
 
   const refresh = useCallback(async () => {
     try {
@@ -155,8 +156,8 @@ export default function MemoPage() {
           <button className={tab === "fav" ? "on" : ""} onClick={() => setTab("fav")}>
             收藏
           </button>
-          {categories.length > 0 && <span className="sj-memo-tabs-div" />}
-          {categories.map((c) => (
+          {visibleCategories.length > 0 && <span className="sj-memo-tabs-div" />}
+          {visibleCategories.map((c) => (
             <button
               key={c.key}
               className={tab === `cat:${c.key}` ? "on" : ""}
@@ -211,7 +212,11 @@ export default function MemoPage() {
               return (
                 <div
                   key={m.id}
-                  className={done ? "sj-memo-row done" : m.id === selectedId ? "sj-memo-row on" : "sj-memo-row"}
+                  className={
+                    "sj-memo-row" +
+                    (done ? " done" : "") +
+                    (m.id === selectedId ? " on" : "")
+                  }
                   onClick={() => setSelectedId(m.id)}
                 >
                   <button

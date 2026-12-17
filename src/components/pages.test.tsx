@@ -17,7 +17,7 @@ function renderSettings() {
 describe("SettingsPage", () => {
   it("默认展示外观分组与主题控件", () => {
     renderSettings();
-    expect(screen.getByRole("button", { name: "外观" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "通用设置" })).toBeTruthy();
     expect(screen.getByLabelText("主题")).toBeTruthy();
   });
 

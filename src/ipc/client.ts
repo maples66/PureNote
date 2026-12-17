@@ -6,6 +6,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { COMMANDS, isErrorCode } from "./types";
 import {
+  demoBackupConfigView,
   demoCalendarMonth,
   demoCalendarRange,
   demoCreateMemo,
@@ -16,7 +17,9 @@ import {
   demoListTrash,
   demoMemoCategories,
   demoMonthStats,
+  demoPurgeMemo,
   demoRemoveTrash,
+  demoRestoreMemo,
   demoSaveMemo,
   demoSearchEntries,
   demoSetMemoDone,
@@ -142,6 +145,14 @@ export function addCategory(label: string, color: string, icon: string): Promise
 
 export function deleteCategory(source: string, target: string): Promise<number> {
   return callCommand<number>(COMMANDS.deleteCategory, { source, target });
+}
+
+export function updateCategoryColor(key: string, color: string): Promise<CategoryDTO> {
+  return callCommand<CategoryDTO>(COMMANDS.updateCategoryColor, { key, color });
+}
+
+export function setCategoryHidden(key: string, hidden: boolean): Promise<CategoryDTO> {
+  return callCommand<CategoryDTO>(COMMANDS.setCategoryHidden, { key, hidden });
 }
 
 export function getTodayEntry(categoryKey: string): Promise<EntryDTO> {
@@ -391,6 +402,7 @@ export function restoreBackup(
 
 /** 读取邮箱备份配置 + 是否已存授权码。 */
 export function getBackupConfig(): Promise<BackupConfigViewDTO> {
+  if (!isTauri()) return Promise.resolve(demoBackupConfigView());
   return callCommand<BackupConfigViewDTO>(COMMANDS.getBackupConfig);
 }
 
@@ -414,7 +426,7 @@ export function backupTestConnection(): Promise<void> {
   return callCommand<void>(COMMANDS.backupTestConnection);
 }
 
-/** 立即云备份：按 encrypt 生成密文/明文包 → 分片 → 上传（后台线程）。加密时口令为空则后端拒绝。 */
+/** 立即云备份：按 encrypt 生成密文/明文包 → CDC 分块 → 只上传云端缺失数据块与清单（后台线程）。加密时口令为空则后端拒绝。 */
 export function cloudBackup(
   password: string,
   encrypt: boolean,
@@ -423,7 +435,7 @@ export function cloudBackup(
   return callCommand<TransmitReportDTO | null>(COMMANDS.cloudBackup, { password, encrypt, full });
 }
 
-/** 云备份进度事件负载。`pack`＝本地打包（不确定），`upload`＝分片上传（done/total 确定）。 */
+/** 云备份进度事件负载。`pack`＝本地打包（不确定），`upload`＝数据块与清单上传（done/total 确定）。 */
 export interface CloudProgress {
   stage: "pack" | "upload";
   done: number;
@@ -474,6 +486,7 @@ export function saveBackupPassword(password: string): Promise<void> {
 
 /** 是否已保存备份口令。 */
 export function getBackupPasswordStatus(): Promise<boolean> {
+  if (!isTauri()) return Promise.resolve(false);
   return callCommand<boolean>(COMMANDS.getBackupPasswordStatus);
 }
 
@@ -583,6 +596,10 @@ export function renameMemoCategory(key: string, label: string, color: string): P
   return callCommand<void>(COMMANDS.renameMemoCategory, { key, label, color });
 }
 
+export function setMemoCategoryHidden(key: string, hidden: boolean): Promise<void> {
+  return callCommand<void>(COMMANDS.setMemoCategoryHidden, { key, hidden });
+}
+
 export function listMemos(
   view: string,
   category?: string | null,
@@ -621,9 +638,17 @@ export function deleteMemo(id: string): Promise<void> {
 }
 
 export function restoreMemo(id: string): Promise<void> {
+  if (!isTauri()) {
+    demoRestoreMemo(id);
+    return Promise.resolve();
+  }
   return callCommand<void>(COMMANDS.restoreMemo, { id });
 }
 
 export function purgeMemo(id: string): Promise<void> {
+  if (!isTauri()) {
+    demoPurgeMemo(id);
+    return Promise.resolve();
+  }
   return callCommand<void>(COMMANDS.purgeMemo, { id });
 }

@@ -10,11 +10,11 @@ test("首屏进入编辑器（首页即编辑器原则）", async ({ page }) => 
 test("切换到设置（独占窗口）并可返回", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "设置" }).first().click();
-  // 设置以独占窗口呈现，顶部有“设置”标题与“返回”按钮，侧栏不再显示
+  // 设置以独占窗口呈现，左侧为分组导航，底部有“返回主界面”按钮
   await expect(page.locator(".sj-settings-full")).toBeVisible();
-  await expect(page.getByRole("button", { name: "返回" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "返回主界面" })).toBeVisible();
   await expect(page.getByLabel("主题")).toBeVisible();
   // 返回后回到编辑器
-  await page.getByRole("button", { name: "返回" }).click();
+  await page.getByRole("button", { name: "返回主界面" }).click();
   await expect(page.getByLabel("日记标题")).toBeVisible();
 });

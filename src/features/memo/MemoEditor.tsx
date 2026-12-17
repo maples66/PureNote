@@ -3,7 +3,9 @@ import "prosemirror-view/style/prosemirror.css";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { Button, Dialog, Icon, IconButton, Popover, PopoverItem, TextInput, useToast } from "../../components";
 import { EditorController, type EditorSnapshotView } from "../editor/controller";
+import QuickTools, { type QuickToolDef } from "../editor/QuickTools";
 import { docFromJson } from "../editor/serialize";
+import { setSettings, useSettings } from "../../settings/store";
 import {
   addMemoCategory,
   importImageBytes,
@@ -16,6 +18,7 @@ import {
 } from "../../ipc/client";
 import type { MemoCategoryDTO, MemoDTO, SaveMemoInputDTO } from "../../ipc/types";
 import MemoSchedule, { type ScheduleValue } from "./MemoSchedule";
+import CategoryColorPicker, { CATEGORY_DEFAULT_COLOR } from "../settings/CategoryColorPicker";
 import { FREQ_LABELS, type Freq } from "./memoTime";
 import "./memo.css";
 
@@ -26,14 +29,6 @@ export interface MemoEditorProps {
   onCategoryAdded: (cat: MemoCategoryDTO) => void;
   onDelete: (memo: MemoDTO) => void;
 }
-
-const CAT_COLORS = [
-  "var(--sj-cat-life)",
-  "var(--sj-cat-work)",
-  "var(--sj-cat-study)",
-  "var(--sj-cat-mood)",
-  "var(--sj-cat-travel)",
-];
 
 function baseTitle(path: string): string {
   const name = path.split(/[\\/]/).pop() ?? "";
@@ -58,6 +53,24 @@ export default function MemoEditor({ memo, categories, onPersisted, onCategoryAd
   const hostRef = useRef<HTMLDivElement>(null);
   const ctrlRef = useRef<EditorController | null>(null);
   const toast = useToast();
+  const settings = useSettings();
+  const quickTools: QuickToolDef[] = [
+    { id: "bold", label: "加粗", icon: "bold", run: () => ctrlRef.current?.toggleMark("strong") },
+    { id: "italic", label: "斜体", icon: "italic", run: () => ctrlRef.current?.toggleMark("em") },
+    { id: "underline", label: "下划线", icon: "underline", run: () => ctrlRef.current?.toggleMark("underline") },
+    { id: "highlight", label: "高亮", icon: "highlight", run: () => ctrlRef.current?.toggleMark("highlight") },
+    { id: "strike", label: "删除线", icon: "strikethrough", run: () => ctrlRef.current?.toggleMark("strike") },
+    { id: "quote", label: "引用", icon: "quote", run: () => ctrlRef.current?.toggleBlockquote() },
+    { id: "bullet", label: "无序列表", icon: "list", run: () => ctrlRef.current?.toggleList(false) },
+    { id: "ordered", label: "有序列表", icon: "list-ordered", run: () => ctrlRef.current?.toggleList(true) },
+    { id: "task", label: "可勾选清单", icon: "check-circle", run: () => ctrlRef.current?.toggleTaskList() },
+    { id: "code", label: "代码块", icon: "code", run: () => ctrlRef.current?.toggleCode() },
+    { id: "hr", label: "分割线", text: "―", run: () => ctrlRef.current?.insertHr() },
+    { id: "clear", label: "清除格式", icon: "eraser", run: () => ctrlRef.current?.clearMarks() },
+    { id: "image", label: "插入图片", icon: "image", run: () => void mediaByKind("image") },
+    { id: "audio", label: "插入音频", icon: "mic", run: () => void mediaByKind("audio") },
+    { id: "video", label: "插入视频", icon: "video", run: () => void mediaByKind("video") },
+  ];
 
   const [title, setTitle] = useState(memo.title ?? "");
   const [categoryKey, setCategoryKey] = useState<string | null>(memo.categoryKey);
@@ -68,7 +81,7 @@ export default function MemoEditor({ memo, categories, onPersisted, onCategoryAd
   const [schedOpen, setSchedOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [newCat, setNewCat] = useState("");
-  const [newColor, setNewColor] = useState(CAT_COLORS[0] ?? "var(--sj-cat-custom)");
+  const [newColor, setNewColor] = useState(CATEGORY_DEFAULT_COLOR);
 
   const titleRef = useRef(title);
   const onPersistedRef = useRef(onPersisted);
@@ -85,6 +98,7 @@ export default function MemoEditor({ memo, categories, onPersisted, onCategoryAd
     fdays: memo.fdays,
     fmdates: memo.fmdates,
     ftime: memo.ftime,
+    remind: memo.remind !== false,
     deadline: memo.deadline,
     done: memo.done,
     revision: memo.revision,
@@ -98,6 +112,7 @@ export default function MemoEditor({ memo, categories, onPersisted, onCategoryAd
     metaRef.current.fdays = memo.fdays;
     metaRef.current.fmdates = memo.fmdates;
     metaRef.current.ftime = memo.ftime;
+    metaRef.current.remind = memo.remind !== false;
     metaRef.current.freq = memo.freq as Freq;
     metaRef.current.categoryKey = memo.categoryKey;
     metaRef.current.fav = memo.fav;
@@ -109,6 +124,7 @@ export default function MemoEditor({ memo, categories, onPersisted, onCategoryAd
     memo.fdays,
     memo.fmdates,
     memo.ftime,
+    memo.remind,
     memo.freq,
     memo.categoryKey,
     memo.fav,
@@ -129,6 +145,7 @@ export default function MemoEditor({ memo, categories, onPersisted, onCategoryAd
       fdays: base.fdays,
       fmdates: base.fmdates,
       ftime: base.ftime,
+      remind: base.remind,
       deadline: base.deadline,
       done: base.done,
       expectedRevision: base.revision,
@@ -206,18 +223,19 @@ export default function MemoEditor({ memo, categories, onPersisted, onCategoryAd
   };
   const applySchedule = (v: ScheduleValue) => {
     setFreq(v.freq);
-    commitMeta({ freq: v.freq, fdays: v.fdays, fmdates: v.fmdates, ftime: v.ftime, deadline: v.deadline });
+    commitMeta({ freq: v.freq, fdays: v.fdays, fmdates: v.fmdates, ftime: v.ftime, remind: v.remind, deadline: v.deadline });
   };
 
   // 悬停分类胶囊滚轮快速切换（带节流）。
   const wheelLock = useRef(0);
+  const visibleCategories = categories.filter((c) => !c.hidden);
   const cycleCategory = (dir: number) => {
-    if (categories.length < 2) return;
+    if (visibleCategories.length < 2) return;
     const now = Date.now();
     if (now - wheelLock.current < 140) return;
     wheelLock.current = now;
-    const idx = Math.max(0, categories.findIndex((c) => c.key === categoryKey));
-    const next = categories[(idx + dir + categories.length) % categories.length];
+    const idx = Math.max(0, visibleCategories.findIndex((c) => c.key === categoryKey));
+    const next = visibleCategories[(idx + dir + visibleCategories.length) % visibleCategories.length];
     if (next) pickCat(next.key);
   };
 
@@ -229,6 +247,7 @@ export default function MemoEditor({ memo, categories, onPersisted, onCategoryAd
       onCategoryAdded(cat);
       pickCat(cat.key);
       setNewCat("");
+      setNewColor(CATEGORY_DEFAULT_COLOR);
       setAddOpen(false);
       toast("已新增分类");
     } catch (e) {
@@ -263,7 +282,7 @@ export default function MemoEditor({ memo, categories, onPersisted, onCategoryAd
                 </span>
               }
             >
-              {categories.map((c) => (
+              {visibleCategories.map((c) => (
                 <PopoverItem key={c.key} onClick={() => pickCat(c.key)}>
                   <span className="sj-cat-dot" style={{ background: c.color }} />
                   {c.label}
@@ -281,6 +300,13 @@ export default function MemoEditor({ memo, categories, onPersisted, onCategoryAd
             {FREQ_LABELS[freq] ?? "不设重复"}
           </button>
         </div>
+
+        <QuickTools
+          className="sj-memo-quickbar"
+          tools={quickTools}
+          value={settings.quickToolsMemo ?? []}
+          onChange={(ids) => setSettings({ quickToolsMemo: ids })}
+        />
 
         <div className="sj-memo-head-tools">
           <span className="sj-memo-hdiv" aria-hidden />
@@ -360,18 +386,7 @@ export default function MemoEditor({ memo, categories, onPersisted, onCategoryAd
           <div className="sj-sched-sub" style={{ marginTop: 12 }}>
             颜色
           </div>
-          <div className="sj-sched-colors">
-            {CAT_COLORS.map((c) => (
-              <button
-                key={c}
-                type="button"
-                className={newColor === c ? "sj-sched-color on" : "sj-sched-color"}
-                style={{ background: c }}
-                aria-label={`颜色 ${c}`}
-                onClick={() => setNewColor(c)}
-              />
-            ))}
-          </div>
+          <CategoryColorPicker value={newColor} onChange={setNewColor} />
         </div>
       </Dialog>
     </div>

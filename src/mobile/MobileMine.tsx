@@ -16,11 +16,11 @@ const ROWS: { icon: string; label: string; hint: string; to: ViewId; section?: s
   {
     icon: "storage-box",
     label: "备份与云存储",
-    hint: "本地 · 导出 · 诊断",
+    hint: "本地 · 导出 · 云备份",
     to: "settings",
     section: "backup",
   },
-  { icon: "lock", label: "应用锁", hint: "PIN 保护", to: "settings", section: "lock" },
+  { icon: "shield-check", label: "安全", hint: "联网 · PIN 保护", to: "settings", section: "lock" },
 ];
 
 /** 移动端「我的」聚合页：每个入口进入各自独立的设置子页。 */
@@ -33,7 +33,6 @@ export default function MobileMine({ onNavigate }: PageProps) {
         </span>
         <div>
           <strong>素笺</strong>
-          <span>本地优先 · 私人日记</span>
         </div>
       </div>
 
@@ -53,7 +52,6 @@ export default function MobileMine({ onNavigate }: PageProps) {
               </span>
               <span className="sj-m-mine-txt">
                 <strong>{r.label}</strong>
-                <em>{r.hint}</em>
               </span>
               <span className="sj-m-chevron">
                 <Icon name="chevron-right" size={18} />

@@ -36,10 +36,10 @@ const BOTTOM_NAV: NavItem[] = [
 ];
 
 /** 侧栏底部极淡的水墨山影与小舟：只作纸面气息，不参与交互。 */
-function InkWash() {
+export function InkWash({ className = "sj-ink" }: { className?: string }) {
   return (
     <svg
-      className="sj-ink"
+      className={className}
       viewBox="0 0 256 230"
       aria-hidden="true"
       focusable="false"
@@ -80,63 +80,138 @@ export interface AppShellProps {
   children: ReactNode;
 }
 
+/** 导航模式切换按钮图标：侧边栏（左栏）与悬浮胶囊。 */
+function NavModeIcon({ mode }: { mode: "sidebar" | "capsule" }) {
+  return mode === "sidebar" ? (
+    <svg
+      width="19"
+      height="19"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <rect x="3" y="4" width="18" height="16" rx="3" />
+      <path d="M9 4v16" />
+    </svg>
+  ) : (
+    <svg
+      width="19"
+      height="19"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <rect x="2.5" y="7" width="19" height="10" rx="5" />
+      <circle cx="8.5" cy="12" r="2" fill="currentColor" stroke="none" />
+      <path d="M12.5 12h5" />
+    </svg>
+  );
+}
+
 export default function AppShell({
   activeView,
   onNavigate,
   children,
 }: AppShellProps) {
-  const collapsed = useSettings().navCollapsed;
+  const settings = useSettings();
+  const collapsed = settings.navCollapsed;
+  const isCapsule = settings.navMode === "capsule";
   const toggleNav = () => setSettings({ navCollapsed: !collapsed });
+  const toggleMode = () => setSettings({ navMode: isCapsule ? "sidebar" : "capsule" });
+  const modeLabel = isCapsule ? "切换为侧边栏导航" : "切换为悬浮导航";
 
   return (
-    <div className={"sj-app" + (collapsed ? " is-collapsed" : "")}>
-      <aside className="sj-sidebar" aria-label="主导航">
-        <div className="sj-brand">
-          <span className="sj-brand-mark" aria-hidden>
-            <Icon name="feather" size={44} />
-          </span>
-          <span className="sj-brand-text">
-            <span className="sj-brand-name">素笺</span>
-            <span className="sj-brand-sub">Sujian</span>
-          </span>
-        </div>
+    <div
+      className={
+        "sj-app" + (isCapsule ? " is-capsule" : collapsed ? " is-collapsed" : "")
+      }
+    >
+      {!isCapsule && (
+        <aside className="sj-sidebar" aria-label="主导航">
+          <div className="sj-brand">
+            <span className="sj-brand-mark" aria-hidden>
+              <Icon name="feather" size={44} />
+            </span>
+            <span className="sj-brand-text">
+              <span className="sj-brand-name">素笺</span>
+              <span className="sj-brand-sub">Sujian</span>
+            </span>
+          </div>
 
-        <div className="sj-side-scroll">
-          <nav className="sj-nav">
+          <div className="sj-side-scroll">
+            <nav className="sj-nav">
+              {PRIMARY_NAV.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={item.id === activeView ? "sj-nav-item active" : "sj-nav-item"}
+                  aria-label={item.label}
+                  title={item.label}
+                  aria-current={item.id === activeView ? "page" : undefined}
+                  onClick={() => onNavigate(item.id)}
+                >
+                  <Icon name={item.icon} size={22} />
+                  <span>{item.label}</span>
+                </button>
+              ))}
+            </nav>
+          </div>
+
+          <button
+            type="button"
+            className="sj-side-toggle"
+            onClick={toggleNav}
+            aria-label={collapsed ? "展开导航栏" : "收起导航栏"}
+            title={collapsed ? "展开导航栏" : "收起导航栏"}
+            aria-expanded={!collapsed}
+          >
+            <Icon name={collapsed ? "chevron-right" : "chevron-left"} size={18} />
+            {!collapsed && <span>收起导航</span>}
+          </button>
+
+          <InkWash />
+        </aside>
+      )}
+
+      <main className="sj-main">
+        {isCapsule && (
+          <nav className="sj-capsule" aria-label="悬浮导航">
             {PRIMARY_NAV.map((item) => (
               <button
                 key={item.id}
                 type="button"
-                className={item.id === activeView ? "sj-nav-item active" : "sj-nav-item"}
+                className={item.id === activeView ? "sj-capsule-item active" : "sj-capsule-item"}
                 aria-label={item.label}
                 title={item.label}
                 aria-current={item.id === activeView ? "page" : undefined}
                 onClick={() => onNavigate(item.id)}
               >
                 <Icon name={item.icon} size={22} />
-                <span>{item.label}</span>
               </button>
             ))}
           </nav>
-        </div>
-
-        <button
-          type="button"
-          className="sj-side-toggle"
-          onClick={toggleNav}
-          aria-label={collapsed ? "展开导航栏" : "收起导航栏"}
-          title={collapsed ? "展开导航栏" : "收起导航栏"}
-          aria-expanded={!collapsed}
-        >
-          <Icon name={collapsed ? "chevron-right" : "chevron-left"} size={18} />
-          {!collapsed && <span>收起导航</span>}
-        </button>
-
-        <InkWash />
-      </aside>
-
-      <main className="sj-main">
+        )}
         <div className="sj-top-actions" role="group" aria-label="快捷入口">
+          <button
+            type="button"
+            className="sj-top-btn"
+            aria-label={modeLabel}
+            title={modeLabel}
+            aria-pressed={isCapsule}
+            onClick={toggleMode}
+          >
+            <NavModeIcon mode={isCapsule ? "capsule" : "sidebar"} />
+          </button>
           {TOP_NAV.map((item) => (
             <button
               key={item.id}

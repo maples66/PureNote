@@ -6,17 +6,10 @@ import {
   isTauri,
   listMemoCategories,
   renameMemoCategory,
+  setMemoCategoryHidden,
 } from "../../ipc/client";
 import type { MemoCategoryDTO } from "../../ipc/types";
-
-const COLORS = [
-  "var(--sj-cat-life)",
-  "var(--sj-cat-work)",
-  "var(--sj-cat-study)",
-  "var(--sj-cat-mood)",
-  "var(--sj-cat-travel)",
-  "var(--sj-cat-custom)",
-];
+import CategoryColorPicker, { CATEGORY_DEFAULT_COLOR } from "./CategoryColorPicker";
 
 /** 备忘录分类管理（独立于日记分类）：新增 / 改名换色 / 删除。删除时该分类便签转为未分类。 */
 export default function MemoCategoriesPanel() {
@@ -24,7 +17,7 @@ export default function MemoCategoriesPanel() {
   const available = isTauri();
   const [cats, setCats] = useState<MemoCategoryDTO[]>([]);
   const [label, setLabel] = useState("");
-  const [color, setColor] = useState(COLORS[0] ?? "var(--sj-cat-custom)");
+  const [color, setColor] = useState(CATEGORY_DEFAULT_COLOR);
   const [busy, setBusy] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<MemoCategoryDTO | null>(null);
 
@@ -44,6 +37,7 @@ export default function MemoCategoriesPanel() {
     try {
       await addMemoCategory(label.trim(), color);
       setLabel("");
+      setColor(CATEGORY_DEFAULT_COLOR);
       refresh();
       toast("已添加分类");
     } catch {
@@ -65,8 +59,19 @@ export default function MemoCategoriesPanel() {
   };
 
   const onColor = async (c: MemoCategoryDTO, nextColor: string) => {
+    if (nextColor === c.color) return;
     try {
       await renameMemoCategory(c.key, c.label, nextColor);
+      refresh();
+    } catch {
+      toast("更新失败", "error");
+    }
+  };
+
+  const onToggleHidden = async (c: MemoCategoryDTO) => {
+    if (!available) return toast("请在应用内管理分类", "error");
+    try {
+      await setMemoCategoryHidden(c.key, !c.hidden);
       refresh();
     } catch {
       toast("更新失败", "error");
@@ -88,8 +93,12 @@ export default function MemoCategoriesPanel() {
       <div className="sj-set-card__label">备忘录分类</div>
       <div className="sj-cat-list">
         {cats.map((c) => (
-          <div key={c.key} className="sj-cat-item">
-            <span className="sj-cat-dot" style={{ background: c.color }} />
+          <div key={c.key} className={"sj-cat-item" + (c.hidden ? " is-hidden" : "")}>
+            {available ? (
+              <CategoryColorPicker value={c.color} onChange={(next) => void onColor(c, next)} />
+            ) : (
+              <span className="sj-cat-dot" style={{ background: c.color }} />
+            )}
             <input
               className="sj-cat-edit"
               defaultValue={c.label}
@@ -98,18 +107,14 @@ export default function MemoCategoriesPanel() {
               aria-label={`分类名称 ${c.label}`}
             />
             {available && (
-              <span className="sj-sched-colors">
-                {COLORS.map((col) => (
-                  <button
-                    key={col}
-                    type="button"
-                    className={c.color === col ? "sj-sched-color on" : "sj-sched-color"}
-                    style={{ background: col }}
-                    aria-label="设置颜色"
-                    onClick={() => void onColor(c, col)}
-                  />
-                ))}
-              </span>
+              <button
+                type="button"
+                className="sj-cat-hide"
+                aria-pressed={c.hidden}
+                onClick={() => void onToggleHidden(c)}
+              >
+                {c.hidden ? "显示" : "隐藏"}
+              </button>
             )}
             {available && (
               <button type="button" className="sj-cat-del" onClick={() => setPendingDelete(c)}>
@@ -128,18 +133,7 @@ export default function MemoCategoriesPanel() {
             value={label}
             onChange={(e) => setLabel(e.currentTarget.value)}
           />
-          <span className="sj-sched-colors">
-            {COLORS.map((col) => (
-              <button
-                key={col}
-                type="button"
-                className={color === col ? "sj-sched-color on" : "sj-sched-color"}
-                style={{ background: col }}
-                aria-label="选择颜色"
-                onClick={() => setColor(col)}
-              />
-            ))}
-          </span>
+          <CategoryColorPicker value={color} onChange={setColor} />
           <Button variant="primary" loading={busy} onClick={onAdd} disabled={!label.trim()}>
             添加
           </Button>

@@ -30,6 +30,7 @@ test-results/
 blob-report/
 e2e/shots/
 .eslintcache
+.vitest/
 
 # 本地构建缓存（跨设备各自生成，不提交）
 *.tsbuildinfo

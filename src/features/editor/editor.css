@@ -162,6 +162,10 @@
   overflow-y: auto;
   min-width: 196px;
 }
+/* 顶栏空白区的自定义快捷工具栏 */
+.sj-ed-quickbar {
+  margin-left: 4px;
+}
 .sj-menu-label {
   padding: 8px 10px 3px;
   font-size: 11px;
@@ -1176,6 +1180,9 @@
   .sj-ed-weather {
     display: none;
   }
+  .sj-ed-quickbar.is-empty {
+    display: none;
+  }
   .sj-ac {
     grid-template-columns: 128px minmax(0, 1fr);
     gap: 18px;
@@ -1239,6 +1246,11 @@
     justify-content: flex-start;
     flex-wrap: wrap;
     gap: 8px;
+  }
+  .sj-ed-quickbar {
+    order: 9;
+    flex-basis: 100%;
+    margin-left: 0;
   }
   .sj-ed-optional,
   .sj-ed-vline {
@@ -1382,12 +1394,32 @@
   gap: 10px;
 }
 .sj-task__cbx {
-  width: 17px;
-  height: 17px;
-  margin-top: 5px;
-  accent-color: var(--sj-accent);
+  appearance: none;
+  -webkit-appearance: none;
+  width: 18px;
+  height: 18px;
+  /* 18px 圆形框与首行文字（1em × 行高）垂直居中 */
+  margin: calc((1em * var(--sj-line-height, 1.9) - 18px) / 2) 0 0;
+  border: 1.5px solid var(--sj-line-strong, #b9ad9c);
+  border-radius: 50%;
+  background: transparent center / 12px 12px no-repeat;
   flex: 0 0 auto;
   cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease;
+}
+.sj-task__cbx:hover {
+  border-color: var(--sj-accent);
+}
+.sj-task__cbx:focus-visible {
+  outline: 2px solid var(--sj-accent-soft);
+  outline-offset: 2px;
+}
+.sj-task__cbx:checked {
+  border-color: var(--sj-accent);
+  background-color: var(--sj-accent);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2l2.3 2.3 4.7-5' fill='none' stroke='%23fff' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
 .sj-task__content {
   flex: 1;
@@ -1399,4 +1431,25 @@
 .sj-task[data-checked="true"] .sj-task__content {
   color: var(--sj-ink-3);
   text-decoration: line-through;
+}
+
+/* ---------- 悬浮胶囊导航模式：960px 阅读列居中，头部日期/动作与列边缘对齐 ---------- */
+.sj-app.is-capsule .sj-ed-head,
+.sj-app.is-capsule .sj-ed-article,
+.sj-app.is-capsule .sj-ed-epigraph {
+  padding-inline: max(var(--sj-page-pad-x), calc((100% - 960px) / 2));
+}
+/* 题记居中，下移让出顶部悬浮胶囊的高度与阴影 */
+.sj-app.is-capsule .sj-ed-epigraph {
+  padding-top: 36px;
+}
+@media (max-width: 600px) {
+  .sj-app.is-capsule .sj-ed-head,
+  .sj-app.is-capsule .sj-ed-article,
+  .sj-app.is-capsule .sj-ed-epigraph {
+    padding-inline: var(--sj-space-5);
+  }
+  .sj-app.is-capsule .sj-ed-epigraph {
+    padding-top: 18px;
+  }
 }

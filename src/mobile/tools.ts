@@ -23,6 +23,7 @@ export const TOOL_DEFS: ToolDef[] = [
   { id: "quote", label: "引用", icon: "quote", hideable: true },
   { id: "bullet", label: "无序列表", icon: "list", hideable: true },
   { id: "ordered", label: "有序列表", icon: "list-ordered", hideable: true },
+  { id: "tasklist", label: "可勾选清单", icon: "check-circle", hideable: true },
   { id: "heading", label: "标题", text: "H", hideable: true },
   { id: "paragraph", label: "正文", text: "Aa", hideable: true },
   { id: "image", label: "插入图片", icon: "image", media: "image", hideable: true },

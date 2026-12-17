@@ -150,6 +150,13 @@ const MIGRATIONS: &[&str] = &[
 
     // 4: 备忘录提醒“时刻”（分钟 0..1439），供周期任务计算下次发生；提醒仅记录不触发系统通知。
     "ALTER TABLE memos ADD COLUMN ftime INTEGER;",
+
+    // 5: 备忘录提醒开关（默认开启）；关闭后仅按日期显示、无逾期状态。
+    "ALTER TABLE memos ADD COLUMN remind INTEGER NOT NULL DEFAULT 1;",
+
+    // 6: 分类隐藏开关（日记分类与备忘录分类）；隐藏后不在书写界面显示。
+    "ALTER TABLE categories ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0;
+     ALTER TABLE memo_categories ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0;",
 ];
 
 const BUILT_IN_CATEGORIES: &[(&str, &str, &str, &str, i64)] = &[
@@ -251,7 +258,7 @@ mod tests {
         let conn = Connection::open_in_memory().unwrap();
         conn.execute_batch("PRAGMA foreign_keys=ON").unwrap();
         migrate(&conn).unwrap();
-        assert_eq!(current_version(&conn).unwrap(), 4);
+        assert_eq!(current_version(&conn).unwrap(), 6);
         // 再跑一次不应报错、版本不变。
         migrate(&conn).unwrap();
         let n: i64 = conn

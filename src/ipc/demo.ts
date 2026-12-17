@@ -3,6 +3,7 @@
  * 不接后端、不实现真实功能；APK（Tauri）运行时不会走这里。
  */
 import type {
+  BackupConfigViewDTO,
   CalendarDayDTO,
   CalendarEntryDTO,
   CategoryCountDTO,
@@ -272,7 +273,7 @@ function baseTrash(): EntryDTO[] {
       entryDate: date,
       categoryKey: cat.key,
       title,
-      bodyJson: "{}",
+      bodyJson: memoDoc(snip),
       wordCount: snip.length,
       isConflict: false,
       deletedAt: Date.now() - daysAgo * 86400000,
@@ -321,8 +322,8 @@ function memoDoc(text: string): string {
 }
 
 const MEMO_CATS: MemoCategoryDTO[] = [
-  { key: "life", label: "生活", color: "var(--sj-cat-life)", sortOrder: 0 },
-  { key: "work", label: "工作", color: "var(--sj-cat-work)", sortOrder: 1 },
+  { key: "life", label: "生活", color: "var(--sj-cat-life)", sortOrder: 0, hidden: false },
+  { key: "work", label: "工作", color: "var(--sj-cat-work)", sortOrder: 1, hidden: false },
 ];
 
 let memoSeq = 0;
@@ -349,6 +350,7 @@ function baseMemos(): MemoDTO[] {
     fdays: null,
     fmdates: null,
     ftime: null,
+    remind: true,
     deadline: null,
     done: false,
     doneAt: null,
@@ -381,6 +383,14 @@ function baseMemos(): MemoDTO[] {
       done: true,
       doneAt: now - 3_600_000,
     }),
+    mk(
+      "demo-memo-5",
+      "周末采购与修台灯",
+      "1. 暖光灯泡 2700K 两只；2. 滤纸、燕麦奶；3. 顺路去老街修一下书房那盏黄铜台灯。",
+      "life",
+      3 * 24 * 60,
+      { deletedAt: now - 30 * 3_600_000, updatedAt: now - 3 * 86_400_000 },
+    ),
   ];
 }
 function memos(): MemoDTO[] {
@@ -426,6 +436,7 @@ export function demoCreateMemo(category?: string | null): MemoDTO {
     fdays: null,
     fmdates: null,
     ftime: null,
+    remind: true,
     deadline: null,
     done: false,
     doneAt: null,
@@ -458,6 +469,7 @@ export function demoSaveMemo(input: SaveMemoInputDTO): MemoDTO {
         fdays: input.fdays ?? prev.fdays,
         fmdates: input.fmdates ?? prev.fmdates,
         ftime: input.ftime ?? prev.ftime,
+        remind: input.remind ?? prev.remind,
         deadline: input.deadline ?? prev.deadline,
         done: input.done ?? prev.done,
         revision: prev.revision + 1,
@@ -477,6 +489,15 @@ export function demoDeleteMemo(id: string): Promise<void> {
   return Promise.resolve();
 }
 
+export function demoRestoreMemo(id: string): void {
+  const m = memos().find((x) => x.id === id);
+  if (m) m.deletedAt = null;
+}
+
+export function demoPurgeMemo(id: string): void {
+  memoCache = memos().filter((x) => x.id !== id);
+}
+
 export function demoSetMemoDone(id: string, done: boolean): MemoDTO {
   const list = memos();
   const m = list.find((x) => x.id === id);
@@ -488,4 +509,27 @@ export function demoSetMemoDone(id: string, done: boolean): MemoDTO {
   m.revision += 1;
   m.updatedAt = now;
   return { ...m };
+}
+
+// 云备份配置（网页预览占位，便于查看云备份 UI；APK 走真实后端）
+export function demoBackupConfigView(): BackupConfigViewDTO {
+  return {
+    hasAuthCode: false,
+    config: {
+      enabled: true,
+      provider: "imap",
+      email: "",
+      folder: "sujian",
+      imapHost: "imap.qq.com",
+      imapPort: 993,
+      smtpHost: "smtp.qq.com",
+      smtpPort: 465,
+      prefix: "PureNote",
+      maxShardBytes: 8 * 1024 * 1024,
+      keepSnapshots: 3,
+      smtpFallback: false,
+      encrypt: true,
+      passwordMode: "persistent",
+    },
+  };
 }

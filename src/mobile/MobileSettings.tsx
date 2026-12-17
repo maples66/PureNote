@@ -7,10 +7,8 @@ import {
   appLockSet,
   appLockStatus,
   clearData,
-  collectDiagnostics,
   exportBundle,
   importBundle,
-  openDataDir,
   pickExportPath,
   pickImportPath,
 } from "../ipc/client";
@@ -135,7 +133,6 @@ function AppearancePage() {
           <div className="sj-m-row">
             <div className="sj-m-row__main">
               <span className="sj-m-row-label">纸张质感</span>
-              <span className="sj-m-row-hint">极轻纸纹背景</span>
             </div>
             <div className="sj-m-row__ctrl">
               <Toggle
@@ -148,7 +145,6 @@ function AppearancePage() {
           <div className="sj-m-row">
             <div className="sj-m-row__main">
               <span className="sj-m-row-label">日记题记</span>
-              <span className="sj-m-row-hint">编辑器顶部引言</span>
             </div>
             <div className="sj-m-row__ctrl">
               <Toggle
@@ -167,7 +163,6 @@ function AppearancePage() {
           <div className="sj-m-row">
             <div className="sj-m-row__main">
               <span className="sj-m-row-label">显示天气</span>
-              <span className="sj-m-row-hint">联网获取，默认关闭</span>
             </div>
             <div className="sj-m-row__ctrl">
               <Toggle
@@ -210,9 +205,6 @@ function AppearancePage() {
             </div>
           ))}
         </div>
-        <p className="sj-m-row-hint" style={{ margin: "8px 4px 0" }}>
-          关闭后该按钮不在编辑工具栏显示；撤销 / 重做始终保留。
-        </p>
       </div>
     </div>
   );
@@ -247,17 +239,6 @@ function BackupPage() {
       toast(`导入 ${r.entriesImported} 篇，跳过 ${r.entriesSkipped}`, "success");
     } catch {
       toast("导入失败", "error");
-    } finally {
-      setBusy(false);
-    }
-  };
-  const doDiagnostics = async () => {
-    setBusy(true);
-    try {
-      await collectDiagnostics();
-      toast("诊断数据已就绪，可在桌面端导出", "default");
-    } catch {
-      toast("导出诊断失败", "error");
     } finally {
       setBusy(false);
     }
@@ -300,31 +281,6 @@ function BackupPage() {
       <div className="sj-m-section">
         <div className="sj-m-section__title">数据管理</div>
         <div className="sj-m-group">
-          <button
-            type="button"
-            className="sj-m-list-item"
-            onClick={() =>
-              void openDataDir().catch(() => toast("请在应用内打开数据目录", "default"))
-            }
-          >
-            <Icon name="open-folder" size={22} />
-            <span className="sj-m-mine-txt">数据目录</span>
-            <span className="sj-m-chevron">
-              <Icon name="chevron-right" size={18} />
-            </span>
-          </button>
-          <button
-            type="button"
-            className="sj-m-list-item"
-            disabled={busy}
-            onClick={() => void doDiagnostics()}
-          >
-            <Icon name="file-text" size={22} />
-            <span className="sj-m-mine-txt">导出诊断包</span>
-            <span className="sj-m-chevron">
-              <Icon name="chevron-right" size={18} />
-            </span>
-          </button>
           <button
             type="button"
             className="sj-m-list-item sj-m-danger"
@@ -374,6 +330,7 @@ function BackupPage() {
 
 function LockPage() {
   const toast = useToast();
+  const s = useSettings();
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [pin, setPin] = useState("");
   const [pin2, setPin2] = useState("");
@@ -419,9 +376,28 @@ function LockPage() {
 
   return (
     <div className="sj-m-set">
-      <h2 className="sj-m-subhead">应用锁</h2>
+      <h2 className="sj-m-subhead">安全</h2>
 
       <div className="sj-m-section">
+        <div className="sj-m-section__title">联网</div>
+        <div className="sj-m-group">
+          <div className="sj-m-row">
+            <div className="sj-m-row__main">
+              <span className="sj-m-row-label">允许联网</span>
+            </div>
+            <div className="sj-m-row__ctrl">
+              <Toggle
+                checked={s.networkEnabled}
+                onChange={(v) => setSettings({ networkEnabled: v })}
+                label="允许联网"
+              />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="sj-m-section">
+        <div className="sj-m-section__title">应用锁</div>
         <div className="sj-m-group">
           <div className="sj-m-row">
             <div className="sj-m-row__main">

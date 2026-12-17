@@ -63,6 +63,7 @@ export interface CategoryDTO {
   icon: string;
   sortOrder: number;
   isSystem: boolean;
+  hidden: boolean;
 }
 
 /** 日记条目 DTO，对应 Rust `Entry`（camelCase）。 */
@@ -113,6 +114,7 @@ export interface MemoDTO {
   fdays: string | null;
   fmdates: string | null;
   ftime: number | null;
+  remind: boolean;
   deadline: number | null;
   done: boolean;
   doneAt: number | null;
@@ -128,6 +130,7 @@ export interface MemoCategoryDTO {
   label: string;
   color: string;
   sortOrder: number;
+  hidden: boolean;
 }
 
 /** 保存便签入参，对应 Rust `SaveMemoInput`。 */
@@ -144,6 +147,8 @@ export interface SaveMemoInputDTO {
   fdays?: string | null;
   fmdates?: string | null;
   ftime?: number | null;
+  /** 提醒开关：关闭后仅按日期显示、无逾期状态。 */
+  remind?: boolean | null;
   deadline?: number | null;
   done?: boolean | null;
   expectedRevision?: number | null;
@@ -333,7 +338,7 @@ export interface BackupConfigViewDTO {
   hasAuthCode: boolean;
 }
 
-/** 远端快照概览，对应 Rust `RemoteSnapshot`。 */
+/** 远端快照概览，对应 Rust `RemoteSnapshot`（`total`/`have` 按清单引用的唯一数据块计）。 */
 export interface RemoteSnapshotDTO {
   snapshotId: string;
   total: number;
@@ -343,7 +348,7 @@ export interface RemoteSnapshotDTO {
   dateMs: number;
 }
 
-/** 上传回执，对应 Rust `TransmitReport`。 */
+/** 上传回执，对应 Rust `TransmitReport`（`uploaded`/`skipped` 按数据块计，`parts` 为本次上传邮件数）。 */
 export interface TransmitReportDTO {
   snapshotId: string;
   providerUsed: string;
@@ -380,6 +385,8 @@ export const COMMANDS = {
   listCategories: "list_categories",
   addCategory: "add_category",
   deleteCategory: "delete_category",
+  updateCategoryColor: "update_category_color",
+  setCategoryHidden: "set_category_hidden",
   getTodayEntry: "get_today_entry",
   getOrCreateEntry: "get_or_create_entry",
   getEntryByDate: "get_entry_by_date",
@@ -454,6 +461,7 @@ export const COMMANDS = {
   addMemoCategory: "add_memo_category",
   deleteMemoCategory: "delete_memo_category",
   renameMemoCategory: "rename_memo_category",
+  setMemoCategoryHidden: "set_memo_category_hidden",
   listMemos: "list_memos",
   getMemo: "get_memo",
   createMemo: "create_memo",
