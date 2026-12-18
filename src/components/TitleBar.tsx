@@ -1,10 +1,12 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { isTauri } from "../ipc/client";
+import Icon from "./Icon";
 import "./TitleBar.css";
 
 /** Tauri startResizeDragging 的方向值（Rust 侧按枚举名反序列化，必须使用帕斯卡命名）。 */
-type ResizeDir = "North" | "South" | "East" | "West" | "NorthEast" | "NorthWest" | "SouthEast" | "SouthWest";
+type ResizeDir =
+  "North" | "South" | "East" | "West" | "NorthEast" | "NorthWest" | "SouthEast" | "SouthWest";
 
 /** 跟踪窗口最大化状态（非 Tauri 环境恒为 false）。 */
 function useMaximized(): boolean {
@@ -60,10 +62,7 @@ function TitleBar({ max }: { max: boolean }) {
 
   return (
     <>
-      <div
-        className="sj-titlebar"
-        onDoubleClick={() => act((w) => w.toggleMaximize())}
-      >
+      <div className="sj-titlebar" onDoubleClick={() => act((w) => w.toggleMaximize())}>
         <span className="sj-titlebar-fill" data-tauri-drag-region />
         <div className="sj-titlebar-actions" onDoubleClick={(e) => e.stopPropagation()}>
           <button
@@ -73,9 +72,7 @@ function TitleBar({ max }: { max: boolean }) {
             title="最小化"
             onClick={() => act((w) => w.minimize())}
           >
-            <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
-              <path d="M2.5 6h7" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
-            </svg>
+            <Icon name="minus" size={13} />
           </button>
           <button
             type="button"
@@ -84,31 +81,7 @@ function TitleBar({ max }: { max: boolean }) {
             title={max ? "还原" : "最大化"}
             onClick={() => act((w) => w.toggleMaximize())}
           >
-            {max ? (
-              <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
-                <path
-                  d="M4 2.5h5.5V8M2.5 4H8v5.5H2.5z"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.2"
-                  strokeLinejoin="round"
-                  strokeLinecap="round"
-                />
-              </svg>
-            ) : (
-              <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
-                <rect
-                  x="2.5"
-                  y="2.5"
-                  width="7"
-                  height="7"
-                  rx="1"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.2"
-                />
-              </svg>
-            )}
+            <Icon name={max ? "copy" : "square"} size={13} />
           </button>
           <button
             type="button"
@@ -117,14 +90,7 @@ function TitleBar({ max }: { max: boolean }) {
             title="关闭"
             onClick={() => act((w) => w.close())}
           >
-            <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
-              <path
-                d="M3 3l6 6M9 3l-6 6"
-                stroke="currentColor"
-                strokeWidth="1.2"
-                strokeLinecap="round"
-              />
-            </svg>
+            <Icon name="x" size={13} />
           </button>
         </div>
       </div>

@@ -21,8 +21,8 @@ const CATS = [
   { key: "life", label: "生活", color: "var(--sj-cat-life)", icon: "coffee" },
   { key: "work", label: "工作", color: "var(--sj-cat-work)", icon: "briefcase" },
   { key: "study", label: "学习", color: "var(--sj-cat-study)", icon: "book-open" },
-  { key: "mood", label: "心情", color: "var(--sj-cat-mood)", icon: "cloud" },
-  { key: "travel", label: "旅行", color: "var(--sj-cat-travel)", icon: "map-pin" },
+  { key: "mood", label: "心情", color: "var(--sj-cat-mood)", icon: "mood" },
+  { key: "travel", label: "旅行", color: "var(--sj-cat-travel)", icon: "travel" },
 ];
 
 const SNIPPETS = [

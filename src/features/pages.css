@@ -749,9 +749,13 @@
   background: color-mix(in srgb, var(--sj-danger) 10%, transparent);
 }
 .sj-cat-hide {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
   color: var(--sj-ink-2);
-  font-size: 13px;
-  padding: 5px 10px;
   border: 1px solid var(--sj-line-strong);
   border-radius: var(--sj-radius-control);
   background: var(--sj-surface);
@@ -1142,8 +1146,6 @@
   font-size: 12px;
   letter-spacing: 0.5px;
 }
-
-
 
 /* ---------- 悬浮胶囊导航模式：二级页（搜索 / 统计 / 回收站）居中列宽 ---------- */
 .sj-app.is-capsule {

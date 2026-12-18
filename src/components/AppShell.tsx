@@ -17,7 +17,7 @@ const PRIMARY_NAV: NavItem[] = [
   { id: "write", label: "写日记", icon: "pen-line" },
   { id: "memo", label: "备忘录", icon: "archive-scrolls" },
   { id: "calendar", label: "日历", icon: "calendar-days" },
-  { id: "timeline", label: "时光轴", icon: "list" },
+  { id: "timeline", label: "时光轴", icon: "timeline" },
   { id: "stats", label: "统计", icon: "chart-column" },
   { id: "trash", label: "回收站", icon: "trash" },
 ];
@@ -30,7 +30,7 @@ const TOP_NAV: NavItem[] = [
 
 const BOTTOM_NAV: NavItem[] = [
   { id: "write", label: "写作", icon: "pen-line" },
-  { id: "timeline", label: "回顾", icon: "list" },
+  { id: "timeline", label: "回顾", icon: "timeline" },
   { id: "search", label: "搜索", icon: "search" },
   { id: "settings", label: "设置", icon: "settings" },
 ];
@@ -80,49 +80,7 @@ export interface AppShellProps {
   children: ReactNode;
 }
 
-/** 导航模式切换按钮图标：侧边栏（左栏）与悬浮胶囊。 */
-function NavModeIcon({ mode }: { mode: "sidebar" | "capsule" }) {
-  return mode === "sidebar" ? (
-    <svg
-      width="19"
-      height="19"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.6"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      focusable="false"
-    >
-      <rect x="3" y="4" width="18" height="16" rx="3" />
-      <path d="M9 4v16" />
-    </svg>
-  ) : (
-    <svg
-      width="19"
-      height="19"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.6"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      focusable="false"
-    >
-      <rect x="2.5" y="7" width="19" height="10" rx="5" />
-      <circle cx="8.5" cy="12" r="2" fill="currentColor" stroke="none" />
-      <path d="M12.5 12h5" />
-    </svg>
-  );
-}
-
-export default function AppShell({
-  activeView,
-  onNavigate,
-  children,
-}: AppShellProps) {
+export default function AppShell({ activeView, onNavigate, children }: AppShellProps) {
   const settings = useSettings();
   const collapsed = settings.navCollapsed;
   const isCapsule = settings.navMode === "capsule";
@@ -131,11 +89,7 @@ export default function AppShell({
   const modeLabel = isCapsule ? "切换为侧边栏导航" : "切换为悬浮导航";
 
   return (
-    <div
-      className={
-        "sj-app" + (isCapsule ? " is-capsule" : collapsed ? " is-collapsed" : "")
-      }
-    >
+    <div className={"sj-app" + (isCapsule ? " is-capsule" : collapsed ? " is-collapsed" : "")}>
       {!isCapsule && (
         <aside className="sj-sidebar" aria-label="主导航">
           <div className="sj-brand">
@@ -210,7 +164,7 @@ export default function AppShell({
             aria-pressed={isCapsule}
             onClick={toggleMode}
           >
-            <NavModeIcon mode={isCapsule ? "capsule" : "sidebar"} />
+            <Icon name={isCapsule ? "capsule" : "panel-left"} size={19} />
           </button>
           {TOP_NAV.map((item) => (
             <button

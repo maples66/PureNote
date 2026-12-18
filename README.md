@@ -48,7 +48,7 @@ src/
   ipc/types.ts           # 前端↔Rust 共享 DTO 与错误码
   ipc/client.ts          # 类型化 invoke 封装与错误归一化
   features/              # 业务域模块（见其 README）
-  assets/icons/          # 交付包 Lucide 风格 SVG（内联、currentColor）
+  assets/icons/          # 远山极简线条 SVG 图标（87 枚，内联、currentColor；预览见 docs/assets/icon-gallery.html）
 src-tauri/
   src/error.rs           # IPC 错误契约（唯一来源）
   src/commands.rs        # Tauri 命令（不直接碰 DB/文件）

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Button, Dialog, TextInput, useToast } from "../../components";
+import { Button, Dialog, Icon, TextInput, useToast } from "../../components";
 import {
   addMemoCategory,
   deleteMemoCategory,
@@ -110,10 +110,12 @@ export default function MemoCategoriesPanel() {
               <button
                 type="button"
                 className="sj-cat-hide"
+                aria-label={c.hidden ? `显示分类 ${c.label}` : `隐藏分类 ${c.label}`}
+                title={c.hidden ? `显示分类 ${c.label}` : `隐藏分类 ${c.label}`}
                 aria-pressed={c.hidden}
                 onClick={() => void onToggleHidden(c)}
               >
-                {c.hidden ? "显示" : "隐藏"}
+                <Icon name={c.hidden ? "eye-off" : "eye"} size={16} />
               </button>
             )}
             {available && (

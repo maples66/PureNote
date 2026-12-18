@@ -154,6 +154,9 @@
   z-index: 60;
 }
 .sj-toast {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   background: var(--sj-ink);
   color: var(--sj-surface);
   padding: 10px 16px;

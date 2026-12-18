@@ -7,6 +7,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import Icon from "./Icon";
 
 type Tone = "default" | "error" | "success";
 interface ToastItem {
@@ -40,7 +41,17 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       <div className="sj-toast-host" role="status" aria-live="polite">
         {items.map((t) => (
           <div key={t.id} className={`sj-toast sj-toast--${t.tone}`}>
-            {t.text}
+            <Icon
+              name={
+                t.tone === "success"
+                  ? "check-circle"
+                  : t.tone === "error"
+                    ? "triangle-alert"
+                    : "info"
+              }
+              size={18}
+            />
+            <span>{t.text}</span>
           </div>
         ))}
       </div>

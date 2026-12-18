@@ -163,8 +163,8 @@ const BUILT_IN_CATEGORIES: &[(&str, &str, &str, &str, i64)] = &[
     ("work", "工作", "var(--sj-cat-work)", "briefcase", 1),
     ("life", "生活", "var(--sj-cat-life)", "coffee", 2),
     ("study", "学习", "var(--sj-cat-study)", "book-open", 3),
-    ("mood", "心情", "var(--sj-cat-mood)", "cloud", 4),
-    ("travel", "旅行", "var(--sj-cat-travel)", "map-pin", 5),
+    ("mood", "心情", "var(--sj-cat-mood)", "mood", 4),
+    ("travel", "旅行", "var(--sj-cat-travel)", "travel", 5),
 ];
 
 // 备忘录默认分类（与日记分类相互独立，可在设置里单独管理）。
